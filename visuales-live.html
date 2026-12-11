@@ -302,9 +302,12 @@ async function initAudio(deviceId){
       audio.buf = new Float32Array(audio.an.frequencyBinCount); audio.lin = new Float32Array(audio.an.frequencyBinCount);
     }
     audio.src.connect(audio.an);
+    // Safari solo procesa nodos que llegan a la salida: se conecta en silencio (volumen 0)
+    if (!audio.mute){ audio.mute = audio.ctx.createGain(); audio.mute.gain.value = 0; audio.an.connect(audio.mute); audio.mute.connect(audio.ctx.destination); }
     audio.name = audio.stream.getAudioTracks()[0].label || 'entrada';
     audio.devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
     audio.on = true; audioStatus = 'Audio OK'; panelRebuildDevices();
+    try{ await audio.ctx.resume(); }catch(e){}
   }catch(e){ audioStatus = 'Audio: ' + e.message; }
 }
 function currentDeviceId(){ return audio.stream ? audio.stream.getAudioTracks()[0].getSettings().deviceId : ''; }
@@ -319,8 +322,13 @@ function band(f0, f1){
   let s = 0; for (let i=a;i<=b;i++) s += L[i]; return s/(b-a+1);
 }
 const smooth = (cur, tgt, dt, att, rel) => cur + (tgt-cur)*(1 - Math.exp(-dt/(tgt>cur?att:rel)));
+function wakeAudio(){ if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(()=>{}); }
+addEventListener('pointerdown', wakeAudio, true);
+addEventListener('touchend', wakeAudio, true);
 function updateAudio(dt, now){
   if (!audio.on) return;
+  if (audio.ctx.state !== 'running'){ audioStatus = 'Audio en pausa: toca la pantalla para activarlo'; return; }
+  if (audioStatus !== 'Audio OK' && audioStatus.startsWith('Audio en pausa')) audioStatus = 'Audio OK';
   audio.an.getFloatFrequencyData(audio.buf);
   const L = audio.lin, gain = P('gain'); let tot = 0, wsum = 0;
   for (let i=0;i<L.length;i++){ const v = Math.pow(10, audio.buf[i]/20) * gain; L[i] = isFinite(v) ? v : 0; tot += L[i]; wsum += L[i]*i; }
@@ -1242,6 +1250,8 @@ function handleKey(e){
 addEventListener('keydown', handleKey);
 document.getElementById('start').addEventListener('click', e => {
   e.currentTarget.style.display = 'none'; document.body.classList.add('live');
+  // iPad: el contexto de audio tiene que nacer y despertar dentro del mismo toque
+  try{ if (!audio.ctx) audio.ctx = new (window.AudioContext || window.webkitAudioContext)(); audio.ctx.resume(); }catch(err){}
   initMIDI(); initAudio(); listCams(); keepAwake();
   if (IS_TOUCH){ showHud = false; hud.style.display = 'none'; showToolbar(); }
 });
