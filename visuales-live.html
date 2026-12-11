@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Visuales">
 <meta name="theme-color" content="#000000">
 <title>Visuales Live</title>
+<meta name="claude:search" content="Visuales en vivo para proyectar: nueve escenas generativas en canvas (anillos, grilla, partículas, niebla, horizonte, juego de la vida, tejido, secuencias matemáticas) que reaccionan al audio de entrada y al MIDI, con estela de feedback, LFOs, cámara en vivo, MIDI learn y memorias. Panel de control lateral y barra táctil para tablet. Herramienta de VJ, video synth audio-reactivo.">
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;
             -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -293,8 +294,12 @@ async function initAudio(deviceId){
     const c = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };
     if (deviceId) c.deviceId = { exact: deviceId };
     audio.stream = await navigator.mediaDevices.getUserMedia({ audio: c });
-    if (!audio.ctx) audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
-    await audio.ctx.resume();
+    // Safari entrega silencio si el motor y la entrada tienen distinta frecuencia de muestreo: se igualan
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const tr = audio.stream.getAudioTracks()[0], sr = (tr && tr.getSettings && tr.getSettings().sampleRate) || 0;
+    if (audio.ctx && sr && audio.ctx.sampleRate !== sr){ try{ audio.ctx.close(); }catch(e){} audio.ctx = null; audio.an = null; audio.mute = null; audio.src = null; }
+    if (!audio.ctx){ try{ audio.ctx = sr ? new AC({ sampleRate: sr }) : new AC(); }catch(e){ audio.ctx = new AC(); } }
+    audio.ctx.resume().catch(()=>{});
     if (audio.src) audio.src.disconnect();
     audio.src = audio.ctx.createMediaStreamSource(audio.stream);
     if (!audio.an){
@@ -307,8 +312,17 @@ async function initAudio(deviceId){
     audio.name = audio.stream.getAudioTracks()[0].label || 'entrada';
     audio.devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
     audio.on = true; audioStatus = 'Audio OK'; panelRebuildDevices();
-    try{ await audio.ctx.resume(); }catch(e){}
-  }catch(e){ audioStatus = 'Audio: ' + e.message; }
+    audio.ctx.resume().catch(()=>{});
+  }catch(e){ audioStatus = 'Audio: ' + (e.name || '') + ' ' + e.message; }
+}
+const VERSION = 'v3';
+function audioDiag(){
+  if (!audio.ctx) return `${VERSION} · motor de audio sin crear`;
+  let sig = '—';
+  if (audio.an){ const t = new Float32Array(audio.an.fftSize); audio.an.getFloatTimeDomainData(t);
+    let s = 0; for (let i=0;i<t.length;i++) s += t[i]*t[i]; sig = (20*Math.log10(Math.sqrt(s/t.length) + 1e-9)).toFixed(0) + ' dB'; }
+  const tr = audio.stream && audio.stream.getAudioTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
+  return `${VERSION} · motor ${audio.ctx.state} ${audio.ctx.sampleRate} Hz · entrada ${st.sampleRate || '?'} Hz ${tr ? tr.readyState : 'sin pista'}${tr && tr.muted ? ' SILENCIADA' : ''} · señal ${sig}`;
 }
 function currentDeviceId(){ return audio.stream ? audio.stream.getAudioTracks()[0].getSettings().deviceId : ''; }
 function nextAudioInput(){
@@ -1181,7 +1195,7 @@ setInterval(() => {
   if (!panelAlive()) return;
   const now = performance.now();
   PE.status.textContent = `${status} · ${ports.length ? ports.join(', ') : 'sin entradas MIDI'}\n` +
-    `Clock ${extClock(now) ? 'externo' : 'interno'} ${bpm.toFixed(1)} BPM · compás ${bar+1}.${(Math.floor(beatPos)%4)+1}\n${audioStatus}\nSecuencia: ${SEQ_NAMES[Math.round(P('seqMode'))]}`;
+    `Clock ${extClock(now) ? 'externo' : 'interno'} ${bpm.toFixed(1)} BPM · compás ${bar+1}.${(Math.floor(beatPos)%4)+1}\n${audioStatus}\n${audioDiag()}\nSecuencia: ${SEQ_NAMES[Math.round(P('seqMode'))]}`;
   const F = feat();
   for (const k in PE.meters) PE.meters[k].style.width = (clamp(F[k],0,1)*100) + '%';
   if (PE.camSt) PE.camSt.textContent = cam.status;
@@ -1199,7 +1213,7 @@ setInterval(() => {
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (IS_TOUCH){
   SCALE = 1; resize();
-  document.getElementById('startMsg').innerHTML = 'Toca para empezar<br><small>Pide permiso de micrófono. Toca la pantalla para ver los controles.</small>';
+  document.getElementById('startMsg').innerHTML = 'Toca para empezar (versión 3)<br><small>Pide permiso de micrófono. Toca la pantalla para ver los controles.</small>';
   document.querySelector('#start small').innerHTML =
     'En iPhone no hay MIDI en el navegador: los visuales responden al <b>audio</b> (micrófono o interfaz USB-C).<br>' +
     'Para pantalla completa: Compartir → «Agregar a pantalla de inicio» y ábrelo desde el ícono.';
