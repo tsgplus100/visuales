@@ -2,9 +2,16 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Visuales">
+<meta name="theme-color" content="#000000">
 <title>Visuales Live</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;
+            -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   canvas{display:block;width:100vw;height:100vh}
   body.live{cursor:none}
   #hud{position:fixed;left:12px;top:12px;font:12px/1.45 Menlo,monospace;color:#7f7;background:rgba(0,0,0,.7);
@@ -13,17 +20,25 @@
          background:#000;color:#ccc;font:15px system-ui,sans-serif;cursor:pointer;text-align:center}
   #start b{font-size:22px;color:#fff;letter-spacing:.05em}
   #start small{color:#777;max-width:560px;line-height:1.6}
-  #ovl{position:fixed;top:0;right:0;bottom:0;width:420px;overflow:auto;display:none;cursor:auto;z-index:5;
-       background:rgba(10,10,12,.94);border-left:1px solid #333}
+  #ovl{position:fixed;top:0;right:0;bottom:0;width:min(440px,94vw);overflow:auto;-webkit-overflow-scrolling:touch;display:none;cursor:auto;z-index:6;
+       background:rgba(10,10,12,.95);border-left:1px solid #333;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+  #tb{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;
+      justify-content:flex-end;gap:6px;max-width:92vw;z-index:5;transition:opacity .4s;opacity:0;pointer-events:none}
+  #tb.show{opacity:1;pointer-events:auto}
+  #tb button{background:rgba(20,20,24,.85);color:#ddd;border:1px solid #444;border-radius:8px;font:13px system-ui,sans-serif;
+             padding:9px 11px;min-width:44px}
+  #tb button:active{background:#264}
+  #hud{max-width:80vw;overflow:hidden}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud"></div>
 <div id="ovl"></div>
+<div id="tb"></div>
 <div id="start">
   <b>VISUALES LIVE · MIDI + AUDIO</b>
-  <div>Haz clic para empezar (pide permiso de MIDI y de entrada de audio)</div>
+  <div id="startMsg">Haz clic para empezar (pide permiso de MIDI y de entrada de audio)</div>
   <small><b style="font-size:14px">P</b> abre el panel de control en otra ventana (llévala a la pantalla del Mac)<br>
   1–9 escenas · S modo de secuencia · X código · C cámara on/off · D info · F pantalla completa · R resolución · A entrada de audio<br>
   Simular sin MIDI: ESPACIO bombo · J caja · K hi-hat · L nota melódica</small>
@@ -215,7 +230,7 @@ const NOTE = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const nn = n => NOTE[n%12] + (Math.floor(n/12)-1);
 function log(s){ logLines.push(s); if (logLines.length > 9) logLines.shift(); }
 async function initMIDI(){
-  if (!navigator.requestMIDIAccess){ status = 'Este navegador no tiene Web MIDI → usa Chrome'; return; }
+  if (!navigator.requestMIDIAccess){ status = IS_TOUCH ? 'MIDI no disponible en el celular (responde al audio)' : 'Este navegador no tiene Web MIDI → usa Chrome'; return; }
   try{
     const acc = await navigator.requestMIDIAccess({sysex:false});
     const bind = () => { ports = []; acc.inputs.forEach(i => { i.onmidimessage = onMIDI; ports.push(i.name); }); };
@@ -360,7 +375,7 @@ async function initCam(deviceId){
   try{
     stopCam();
     const c = { width:{ideal:640}, height:{ideal:480} };
-    if (deviceId) c.deviceId = { exact: deviceId };
+    if (deviceId) c.deviceId = { exact: deviceId }; else if (IS_TOUCH) c.facingMode = 'environment';
     cam.stream = await navigator.mediaDevices.getUserMedia({ video: c, audio: false });
     if (!cam.video){ cam.video = document.createElement('video'); cam.video.muted = true; cam.video.playsInline = true; }
     cam.video.srcObject = cam.stream; await cam.video.play();
@@ -1011,7 +1026,7 @@ const PANEL_CSS = `
 let PD = null, PE = {};                     // documento del panel y referencias
 function openPanel(){
   let w = null;
-  try{ w = window.open('', 'visuales_controles', 'width=460,height=900'); }catch(e){}
+  if (!IS_TOUCH) try{ w = window.open('', 'visuales_controles', 'width=460,height=900'); }catch(e){}
   if (w && w.document){
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Controles</title><style>${PANEL_CSS}</style></head><body><div id="panel"></div></body></html>`);
@@ -1021,7 +1036,8 @@ function openPanel(){
     const o = document.getElementById('ovl');
     if (!o.shadowRoot){ o.attachShadow({mode:'open'}); }
     o.style.display = o.style.display === 'block' ? 'none' : 'block';
-    o.shadowRoot.innerHTML = `<style>${PANEL_CSS.replace(/body\{/,':host{display:block;')}</style><div id="panel"></div>`;
+    o.shadowRoot.innerHTML = `<style>${PANEL_CSS.replace(/body\{/,':host{display:block;')}
+      ${IS_TOUCH ? '.row{grid-template-columns:110px 1fr 46px 48px;margin:9px 0} input[type=range]{height:28px} button,select{font-size:13px;padding:7px 8px}' : ''}</style><div id="panel"></div>`;
     buildPanel(o.shadowRoot);
   }
 }
@@ -1033,6 +1049,11 @@ function buildPanel(doc){
   const kd = D.defaultView || window;
   if (D !== document) D.addEventListener('keydown', e => { if (e.target.tagName !== 'SELECT') handleKey(e); });
 
+  if (doc.host){
+    const cb = el('button', {textContent:'✕ Cerrar panel'});
+    cb.style.cssText = 'position:sticky;top:0;z-index:2;width:100%;padding:10px;font-size:14px;margin-bottom:6px;background:#1b1b1f';
+    cb.onclick = () => { document.getElementById('ovl').style.display = 'none'; };
+  }
   el('h2', {textContent:'Estado'});
   PE.status = el('div', {className:'st'});
   const mt = el('div', {className:'meters'});
@@ -1165,6 +1186,42 @@ setInterval(() => {
   lfos.forEach((L, i) => { if (PE.lfo[i]) PE.lfo[i].bar.style.left = `calc(${(L.val*0.5+0.5)*100}% - 1px)`; });
 }, 80);
 
+
+/* ---------- CELULAR / TÁCTIL ---------- */
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (IS_TOUCH){
+  SCALE = 1; resize();
+  document.getElementById('startMsg').innerHTML = 'Toca para empezar<br><small>Pide permiso de micrófono. Toca la pantalla para ver los controles.</small>';
+  document.querySelector('#start small').innerHTML =
+    'En iPhone no hay MIDI en el navegador: los visuales responden al <b>audio</b> (micrófono o interfaz USB-C).<br>' +
+    'Para pantalla completa: Compartir → «Agregar a pantalla de inicio» y ábrelo desde el ícono.';
+}
+let wakeLock = null;
+async function keepAwake(){
+  try{ if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); }catch(e){}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+
+const tb = document.getElementById('tb'); let tbT = 0;
+function showToolbar(){ tb.classList.add('show'); clearTimeout(tbT); tbT = setTimeout(() => tb.classList.remove('show'), 4500); }
+function tbBtn(label, fn){ const b = document.createElement('button'); b.textContent = label;
+  b.addEventListener('click', e => { e.stopPropagation(); fn(); showToolbar(); }); tb.appendChild(b); return b; }
+tbBtn('☰ Panel', () => openPanel());
+tbBtn('◀', () => setScene((scene - 1 + SCENES.length) % SCENES.length));
+tbBtn('▶', () => setScene((scene + 1) % SCENES.length));
+tbBtn('Modo', () => handleKey({key:'s', preventDefault(){}}));
+tbBtn('Código', () => handleKey({key:'x', preventDefault(){}}));
+tbBtn('Cámara', () => handleKey({key:'c', preventDefault(){}}));
+tbBtn('↻ Cám', () => flipCam());
+tbBtn('Golpe', () => noteOn(1, MAP.kick[0], 110));
+tbBtn('Info', () => handleKey({key:'d', preventDefault(){}}));
+cv.addEventListener && out.addEventListener('pointerdown', () => { if (document.getElementById('start').style.display === 'none') showToolbar(); });
+function flipCam(){
+  if (!cam.devices.length) return initCam('');
+  const i = cam.devices.findIndex(d => d.deviceId === cam.lastId);
+  initCam(cam.devices[(i + 1) % cam.devices.length].deviceId);
+}
+
 /* ---------- teclado / inicio ---------- */
 function handleKey(e){
   const k = e.key.toLowerCase();
@@ -1185,7 +1242,8 @@ function handleKey(e){
 addEventListener('keydown', handleKey);
 document.getElementById('start').addEventListener('click', e => {
   e.currentTarget.style.display = 'none'; document.body.classList.add('live');
-  initMIDI(); initAudio(); listCams();
+  initMIDI(); initAudio(); listCams(); keepAwake();
+  if (IS_TOUCH){ showHud = false; hud.style.display = 'none'; showToolbar(); }
 });
 </script>
 </body>
