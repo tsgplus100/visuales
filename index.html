@@ -100,12 +100,13 @@ defN('mezcla.glitch', 0, 1, 0.01, 0);
 defN('mezcla.destello', 0, 1, 0.01, 0.25);
 defE('mezcla.invertir', ['no','sí'], 'no');
 defN('audio.ganancia', 0.1, 8, 0.01, 1);
-defN('audio.puerta', -90, -30, 1, -70);
-defN('audio.umbral_graves', 0.05, 0.9, 0.01, 0.4);
-defN('audio.umbral_agudos', 0.05, 0.9, 0.01, 0.35);
+defN('audio.puerta', -90, -20, 1, -58);
+defN('audio.umbral_graves', 0.05, 0.9, 0.01, 0.3);
+defN('audio.umbral_agudos', 0.05, 0.9, 0.01, 0.3);
 defE('audio.golpes', ['sí','no'], 'sí');
-defN('audio.subida', 20, 1500, 10, 250);
-defN('audio.caída', 200, 6000, 50, 2500);
+defN('audio.subida', 20, 1500, 10, 60);
+defN('audio.caída', 200, 6000, 50, 900);
+defN('audio.quietud', 0, 1, 0.01, 1);
 defE('voz.detectar', ['no','sí'], 'no');
 defN('voz.umbral', 0.2, 0.95, 0.01, 0.6);
 defN('voz.caída', 100, 4000, 50, 900);
@@ -149,12 +150,13 @@ let ccMap = { '*:1':'mezcla.fader' };
 const UI = { open:'a', panel:true, sel:null };
 function snapshot(){
   const p = {}; for (const k of ORDER){ const q = PARAMS[k]; p[k] = q.t==='e' ? q.opts[q.base] : q.base; }
-  return { p, cc:ccMap, open:UI.open, panel:UI.panel };
+  return { v:7, p, cc:ccMap, open:UI.open, panel:UI.panel };
 }
 function restore(s){
   if (!s || !s.p) return;
   for (const k in s.p){ const q = PARAMS[k]; if (!q) continue;
     if (q.t==='e'){ const i = q.opts.indexOf(s.p[k]); if (i>=0) q.base = i; } else if (typeof s.p[k]==='number') q.base = clamp(s.p[k], q.min, q.max); }
+  if (!s.v || s.v < 7){ for (const k of ['audio.subida','audio.caída','audio.umbral_graves','audio.umbral_agudos','audio.puerta']) PARAMS[k].base = PARAMS[k].def; }
   if (s.cc) ccMap = s.cc;
   if (s.open !== undefined) UI.open = s.open;
   if (s.panel !== undefined) UI.panel = s.panel;
@@ -173,13 +175,15 @@ function clog(s, evt){ const now = performance.now(); if (evt && now - lastLogT 
 /* =========================================================
    LFO
    ========================================================= */
+let ACT = 1;   // 0 = silencio total (todo quieto), 1 = sonando
 const lfoRT = Array.from({length:LFO_N}, () => ({ phase:Math.random(), val:0, r0:0, r1:0, last:-1 }));
 function updateLFOs(dt){
   for (const k of ORDER) PARAMS[k].mod = 0;
   for (let i=0;i<LFO_N;i++){
     const n = i+1, L = lfoRT[i]; let ph, cyc;
-    if (E(`lfo${n}.sync`) === 'sí'){ const d = DIVS[P(`lfo${n}.div`)].b; ph = ((beatPos/d)%1+1)%1; cyc = Math.floor(beatPos/d); }
-    else { L.phase += dt/1000 * P(`lfo${n}.vel`); ph = L.phase % 1; cyc = Math.floor(L.phase); }
+    if (E(`lfo${n}.sync`) === 'sí'){ const d = DIVS[P(`lfo${n}.div`)].b; L.phase += dt*ACT*bpm/60000/d; }
+    else L.phase += dt*ACT/1000 * P(`lfo${n}.vel`);
+    ph = L.phase % 1; cyc = Math.floor(L.phase);
     if (cyc !== L.last){ L.last = cyc; L.r0 = L.r1; L.r1 = Math.random()*2-1; }
     let v;
     switch (E(`lfo${n}.forma`)){
@@ -321,7 +325,11 @@ function updateAudio(dt, now){
   const L = audio.lin, gain = P('audio.ganancia'); let tot = 0, wsum = 0;
   for (let i=0;i<L.length;i++){ const v = Math.pow(10, audio.buf[i]/20)*gain; L[i] = isFinite(v) ? v : 0; tot += L[i]; wsum += L[i]*i; }
   const raw = [band(20,150), band(150,2000), band(2000,12000), tot/L.length];
-  const db = 20*Math.log10(raw[3] + 1e-12), gate = clamp((db - P('audio.puerta'))/12, 0, 1);
+  // volumen real (RMS de la onda), no el promedio del espectro: los cuencos y drones tonales quedaban bajo la puerta
+  if (!audio.tb || audio.tb.length !== audio.an.fftSize) audio.tb = new Float32Array(audio.an.fftSize);
+  audio.an.getFloatTimeDomainData(audio.tb); let rs = 0; for (let i=0;i<audio.tb.length;i++) rs += audio.tb[i]*audio.tb[i];
+  const db = 20*Math.log10(Math.sqrt(rs/audio.tb.length)*gain + 1e-9), gate = clamp((db - P('audio.puerta'))/10, 0, 1);
+  audio.db = db;
   const dec = Math.pow(0.5, dt/12000), n = [];
   for (let k=0;k<4;k++){ audio.max[k] = Math.max(raw[k], audio.max[k]*dec, 1e-6); n[k] = Math.min(1, raw[k]/audio.max[k])*gate; }
   const AT = P('audio.subida'), RL = P('audio.caída');
@@ -434,7 +442,7 @@ function resize(){
 addEventListener('resize', resize); resize();
 
 const q = (L,k) => P(L.id + '.' + k);
-const col = (L, dh, s, l, a=1) => `hsla(${(((q(L,'color') + dh)%360)+360)%360},${Math.min(100, s*q(L,'saturación')/70)}%,${Math.min(95, l*q(L,'brillo'))}%,${a})`;
+const col = (L, dh, s, l, a=1) => `hsla(${(((q(L,'color') + dh + (L.hs||0))%360)+360)%360},${Math.min(100, s*q(L,'saturación')/70)}%,${Math.min(95, l*q(L,'brillo'))}%,${a})`;
 const fx = (L, f) => { const r = q(L,'reacción'); return { low:clamp(f.low*r,0,1.5), mid:clamp(f.mid*r,0,1.5), high:clamp(f.high*r,0,1.5), level:clamp(f.level*r,0,1.5), cent:f.cent }; };
 
 /* =========================================================
@@ -553,7 +561,7 @@ SC['cortes.barras'] = {
     if (audio.on && Math.random() < f.high*q(L,'densidad')*0.3) this.note(L, 'hat', 42, f.high);
     c.save(); c.translate(W/2, H/2); c.rotate(q(L,'forma')*Math.PI/2);
     const sweep = ((beatPos % 4)/4 - 0.5)*D;
-    c.fillStyle = col(L, 0, 60, 70, 0.5 + beatE*0.5); c.fillRect(sweep, -D/2, 2*q(L,'tamaño'), D);
+    if (ACT > 0.02){ c.fillStyle = col(L, 0, 60, 70, (0.5 + beatE*0.5)*ACT); c.fillRect(sweep, -D/2, 2*q(L,'tamaño'), D); }
     for (let i=st.l.length-1;i>=0;i--){ const l = st.l[i];
       l.a *= Math.pow(0.5, dt/(l.big ? 120 : 300)); c.fillStyle = col(L, l.hh, 70, 60, l.a);
       if (l.h) c.fillRect(-D/2, l.y - l.s/2, D, l.s); else c.fillRect(l.y - l.s/2, -D/2, l.s, D);
@@ -633,15 +641,16 @@ function renderLayer(L, dt, F){
   if (idx !== L.idx){ L.idx = idx; L.sc = SC[SCENE_LIST[idx]]; L.st = {}; L.sc.init(L);
     L.c.fillStyle = '#000'; L.c.fillRect(0,0,W,H); clog(`${L.id}.escena = "${SCENE_LIST[idx]}"`); }
   const c = L.c, f = fx(L, F);
+  L.hs = audio.on ? f.cent*90 : 0;
   L.pc.globalCompositeOperation = 'copy'; L.pc.drawImage(L.cv, 0, 0);
   c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.fillRect(0,0,W,H);
   const fb = q(L,'estela');
   if (fb > 0.001){
-    const z = 1 + q(L,'zoom') + kickE*0.04*q(L,'reacción'), rot = q(L,'giro') + hatE*0.003*q(L,'reacción');
-    c.save(); c.globalAlpha = Math.min(0.985, fb + f.level*0.04); c.translate(W/2,H/2); c.rotate(rot); c.scale(z,z);
+    const z = 1 + (q(L,'zoom') + f.low*0.025)*ACT + kickE*0.04*q(L,'reacción'), rot = (q(L,'giro') + (f.mid - 0.3)*0.002)*ACT + hatE*0.003*q(L,'reacción');
+    c.save(); c.globalAlpha = Math.min(0.985, fb + f.level*0.06); c.translate(W/2,H/2); c.rotate(rot); c.scale(z,z);
     c.drawImage(L.prev, -W/2, -H/2); c.restore(); c.globalAlpha = 1;
   }
-  L.sc.draw(L, c, dt*q(L,'velocidad'), f);
+  L.sc.draw(L, c, dt*q(L,'velocidad')*ACT, f);
 }
 
 /* =========================================================
@@ -836,7 +845,8 @@ function updateHud(now){
   hud.textContent = `${midiStatus}\nEntradas MIDI: ${ports.length ? ports.join(', ') : '(ninguna)'}\n` +
     `Clock: ${extClock(now) ? 'EXTERNO' : 'interno'}  ${bpm.toFixed(1)} BPM  ${transportKnown ? (running?'▶':'■') : ''}  Compás ${bar4+1}.${(Math.floor(beatPos)%4)+1}\n` +
     `A: ${E('a.escena')}   B: ${E('b.escena')}   ${E('mezcla.modo')} ${P('mezcla.fader').toFixed(2)}   Res ${Math.round(SCALE*100)}%\n` +
-    `${audioStatus}${audio.on ? ' — ' + audio.name : ''}\n` +
+    `${audioStatus}${audio.on ? ' — ' + audio.name + '   nivel ' + (audio.db||-99).toFixed(0) + ' dB (puerta ' + P('audio.puerta') + ')' : ''}\n` +
+    `Actividad ${bar10(ACT)}   (quietud en silencio ${P('audio.quietud').toFixed(2)})\n` +
     `Voz: ${E('voz.detectar') === 'sí' ? (VOZ.on ? 'DETECTADA' : 'escuchando') + '  p=' + VOZ.p.toFixed(2) : 'apagado (tecla V)'}\n` +
     (audio.on ? `grave ${bar10(audio.low)} medio ${bar10(audio.mid)} agudo ${bar10(audio.high)}\n` : '') +
     `P = panel de control   D = ocultar esto\n\n` + LOG.join('\n');
@@ -996,7 +1006,10 @@ let last = performance.now();
 function frame(now){
   const dt = clamp(now - last, 0, 50); last = now;
   fps = fps*0.95 + (1000/Math.max(1, dt))*0.05;
-  updateClock(now, dt); updateLFOs(dt); updateAudio(dt, now); applyVoiceMods(); stepCode(dt);
+  updateClock(now, dt); updateAudio(dt, now);
+  { const tgt = audio.on && audio.ctx && audio.ctx.state === 'running' ? 1 - P('audio.quietud')*(1 - clamp(audio.level*2.5, 0, 1)) : 1;
+    ACT = smooth(ACT, tgt, dt, 120, 700); }
+  updateLFOs(dt); applyVoiceMods(); stepCode(dt);
   VOZ.flash *= Math.pow(0.5, dt/150);
   kickE *= Math.pow(0.5, dt/90); snareE *= Math.pow(0.5, dt/70); hatE *= Math.pow(0.5, dt/40);
   melE *= Math.pow(0.5, dt/200); beatE *= Math.pow(0.5, dt/120); flashE *= Math.pow(0.5, dt/60);
