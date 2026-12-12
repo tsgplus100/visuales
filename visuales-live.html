@@ -43,7 +43,7 @@ body.live{cursor:none}
 <div id="ovl"></div>
 <div id="tb"></div>
 <div id="start">
-  <b>VISUALES LIVE · DOS CAPAS + VOZ</b>
+  <b>VISUALES LIVE · v10</b>
   <div id="startMsg">Haz clic para empezar (pide permiso de MIDI y de entrada de audio)</div>
   <small><b style="font-size:14px">P</b> abre el panel de control en otra ventana (llévala a la pantalla del Mac)<br>
   1–0 escena de la capa A · Mayús + 1–0 capa B · V detector de voz · X código · D info · F pantalla completa · R resolución · A entrada de audio<br>
@@ -974,7 +974,7 @@ const bar10 = v => '█'.repeat(Math.round(clamp(v,0,1)*10)).padEnd(10, '·');
 $('hud').style.display = 'none';
 function statusLines(now){
   return [
-    `${midiStatus} · entradas midi: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
+    `v10 · ${midiStatus} · entradas midi: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
     `clock ${extClock(now) ? 'EXTERNO' : 'interno'}  ${bpm.toFixed(1)} bpm ${transportKnown ? (running?'▶':'■') : ''}  compás ${bar4+1}.${(Math.floor(beatPos)%4)+1}`,
     `a: ${E('a.escena')}   b: ${E('b.escena')}   ${E('mezcla.modo')} ${P('mezcla.fader').toFixed(2)}`,
     `${audioStatus}${audio.on ? ' — ' + audio.name : ''}`,
