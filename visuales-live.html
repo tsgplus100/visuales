@@ -91,6 +91,7 @@ for (const id of ['a','b']){
   defN(id+'.zoom', -0.02, 0.04, 0.0005, 0.006);
   defN(id+'.giro', -0.01, 0.01, 0.0001, 0);
   defN(id+'.reacción', 0, 2, 0.01, 1);
+  defE(id+'.escucha', ['todo','graves','medios','agudos'], id==='a' ? 'graves' : 'agudos');
 }
 const MODES = {'normal':'source-over','pantalla':'screen','suma':'lighter','diferencia':'difference',
                'multiplicar':'multiply','superposición':'overlay','luz suave':'soft-light'};
@@ -98,6 +99,19 @@ defE('mezcla.modo', Object.keys(MODES), 'pantalla');
 defN('mezcla.fader', 0, 1, 0.01, 0.5);
 defE('mezcla.espejo', ['no','horizontal','vertical','cuatro'], 'no');
 defN('mezcla.destello', 0, 1, 0.01, 0.25);
+defN('mezcla.timbre', 0, 1, 0.01, 0.5);
+defN('mezcla.color', 0, 1, 0.01, 1);
+defN('grano.mezcla', 0, 1, 0.01, 0);
+defE('grano.congelar', ['no','sí'], 'no');
+defN('grano.avance', -6, 6, 0.05, 0.5);
+defN('grano.posición', 0, 1, 0.01, 0);
+defN('grano.memoria', 1, 12, 1, 3);
+defN('grano.tamaño', 0.02, 0.5, 0.01, 0.18);
+defN('grano.densidad', 1, 200, 1, 80);
+defN('grano.dispersión', 0, 1, 0.01, 0.2);
+defN('grano.desorden', 0, 1, 0.01, 0.05);
+defN('grano.suavidad', 0, 1, 0.01, 0.85);
+defN('grano.estela', 0, 0.99, 0.01, 0.92);
 defN('glitch.cantidad', 0, 1, 0.01, 0);
 defN('glitch.velocidad', 0.02, 2, 0.01, 0.12);
 defE('glitch.dirección', ['horizontal','vertical','diagonal','mixta'], 'horizontal');
@@ -116,6 +130,7 @@ defE('audio.golpes', ['sí','no'], 'sí');
 defN('audio.subida', 20, 1500, 10, 60);
 defN('audio.caída', 200, 6000, 50, 900);
 defN('audio.quietud', 0, 1, 0.01, 1);
+defN('audio.timbre_color', 0, 1, 0.01, 0.6);
 defE('voz.detectar', ['no','sí'], 'no');
 defN('voz.umbral', 0.2, 0.95, 0.01, 0.6);
 defN('voz.caída', 100, 4000, 50, 900);
@@ -162,7 +177,7 @@ let ccMap = { '*:1':'mezcla.fader' };
 const UI = { open:'a', panel:true, sel:null };
 function snapshot(){
   const p = {}; for (const k of ORDER){ const q = PARAMS[k]; p[k] = q.t==='e' ? q.opts[q.base] : q.base; }
-  return { v:8, p, cc:ccMap, open:UI.open, panel:UI.panel };
+  return { v:9, p, cc:ccMap, open:UI.open, panel:UI.panel };
 }
 function restore(s){
   if (!s || !s.p) return;
@@ -343,7 +358,7 @@ function updateAudio(dt, now){
   audio.an.getFloatTimeDomainData(audio.tb); let rs = 0; for (let i=0;i<audio.tb.length;i++) rs += audio.tb[i]*audio.tb[i];
   const db = 20*Math.log10(Math.sqrt(rs/audio.tb.length)*gain + 1e-9), gate = clamp((db - P('audio.puerta'))/10, 0, 1);
   audio.db = db;
-  const dec = Math.pow(0.5, dt/12000), n = [];
+  const dec = Math.pow(0.5, dt/45000), n = [];
   for (let k=0;k<4;k++){ audio.max[k] = Math.max(raw[k], audio.max[k]*dec, 1e-6); n[k] = Math.min(1, raw[k]/audio.max[k])*gate; }
   const AT = P('audio.subida'), RL = P('audio.caída');
   audio.low = smooth(audio.low, n[0], dt, AT, RL); audio.mid = smooth(audio.mid, n[1], dt, AT, RL);
@@ -351,7 +366,7 @@ function updateAudio(dt, now){
   updateVoice(dt, now, db);
   const hz = tot > 0 ? (wsum/tot)*audio.ctx.sampleRate/audio.an.fftSize : 400;
   const c = clamp((Math.log2(hz) - Math.log2(200))/(Math.log2(8000) - Math.log2(200)), 0, 1);
-  audio.cent = smooth(audio.cent, gate > 0.1 ? c : audio.cent, dt, 1500, 1500);
+  audio.cent = smooth(audio.cent, gate > 0.1 ? c : audio.cent, dt, 400, 900);
   audio.lowSlow = smooth(audio.lowSlow, n[0], dt, 250, 250); audio.highSlow = smooth(audio.highSlow, n[2], dt, 200, 200);
   if (E('audio.golpes') === 'sí'){
     if (n[0] - audio.lowSlow > P('audio.umbral_graves') && now - audio.lastLowOn > 140){ audio.lastLowOn = now; fire('kick', 36, Math.min(1, n[0])); }
@@ -413,6 +428,11 @@ function updateVoice(dt, now, db){
   } else if (VOZ.on && VOZ.p < th - 0.12){ VOZ.on = false; VOZ.lastOff = now; }
   VOZ.env = VOZ.on ? Math.max(VOZ.env, VOZ.p) : VOZ.env*Math.pow(0.5, dt/P('voz.caída'));
 }
+function applyAudioMods(){
+  if (!audio.on) return;
+  const f = PARAMS['mezcla.fader'], t = P('mezcla.timbre');
+  if (t > 0) f.mod += (audio.cent - 0.42)*2.4*t*clamp(audio.level*2, 0, 1);
+}
 function applyVoiceMods(){
   const e = VOZ.env; if (e < 0.001) return;
   const act = E('voz.acción');
@@ -433,7 +453,7 @@ function fire(r, n, v, quiet){
   if (r==='snare') snareE = Math.max(snareE, v);
   if (r==='hat') hatE = Math.max(hatE, v);
   if (r==='mel') melE = Math.max(melE, v);
-  for (const L of LAYERS) L.sc && L.sc.note && L.sc.note(L, r, n, v);
+  for (const L of LAYERS) if (hears(L, r)) L.sc && L.sc.note && L.sc.note(L, r, n, v);
   if (!quiet) clog(`fire("${r}", ${n}, ${v.toFixed(2)})`, true);
 }
 
@@ -458,7 +478,13 @@ const q = (L,k) => P(L.id + '.' + k);
 // paleta: 0 = blanco y negro · 0.2 = un solo tono · 0.6 = paleta original · 1 = abanico amplio de colores
 const col = (L, dh, s, l, a=1) => { const x = q(L,'paleta'), sf = clamp(x/0.2, 0, 1), sp = x < 0.2 ? 0 : (x - 0.2)/0.8*2.5;
   return `hsla(${(((q(L,'color') + (dh + (L.hs||0))*sp)%360)+360)%360},${Math.min(100, s*q(L,'saturación')/70*sf)}%,${Math.min(95, l*q(L,'brillo'))}%,${a})`; };
-const fx = (L, f) => { const r = q(L,'reacción'); return { low:clamp(f.low*r,0,1.5), mid:clamp(f.mid*r,0,1.5), high:clamp(f.high*r,0,1.5), level:clamp(f.level*r,0,1.5), cent:f.cent }; };
+// cada capa puede escuchar todo o solo una banda: así un cuenco mueve la niebla y un shime las barras
+const fx = (L, f) => { const r = q(L,'reacción'), b = E(L.id+'.escucha');
+  if (b === 'todo' || !audio.on) return { low:clamp(f.low*r,0,1.5), mid:clamp(f.mid*r,0,1.5), high:clamp(f.high*r,0,1.5), level:clamp(f.level*r,0,1.5), cent:f.cent };
+  const v = clamp((b === 'graves' ? f.low : b === 'medios' ? f.mid : f.high)*r, 0, 1.5);
+  return { low:v, mid:v, high:v, level:v, cent:f.cent }; };
+const BAND_EV = { graves:['kick','beat','mel','voz'], medios:['snare','mel','voz','beat'], agudos:['hat','snare','voz'] };
+const hears = (L, r) => { const b = E(L.id+'.escucha'); return b === 'todo' || !audio.on || BAND_EV[b].includes(r); };
 
 /* =========================================================
    ESCENAS: familia NIEBLA
@@ -670,7 +696,7 @@ function renderLayer(L, dt, F){
   if (idx !== L.idx){ L.idx = idx; L.sc = SC[SCENE_LIST[idx]]; L.st = {}; L.sc.init(L);
     L.c.fillStyle = '#000'; L.c.fillRect(0,0,W,H); clog(`${L.id}.escena = "${SCENE_LIST[idx]}"`); }
   const c = L.c, f = fx(L, F);
-  L.hs = audio.on ? f.cent*90 : 0;
+  L.hs = audio.on ? (f.cent - 0.4)*320*P('audio.timbre_color') : 0;
   L.pc.globalCompositeOperation = 'copy'; L.pc.drawImage(L.cv, 0, 0);
   c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.fillRect(0,0,W,H);
   const fb = q(L,'estela');
@@ -712,6 +738,56 @@ function glitchPass(){
     if (ca > 0.01){ octx.globalCompositeOperation = 'overlay'; octx.fillStyle = `hsla(${s.hue},100%,50%,${ca*0.6})`; octx.fillRect(rx, ry, rw, rh); octx.globalCompositeOperation = 'source-over'; }
   }
 }
+/* ---------- granulador de imagen: guarda los últimos segundos y los vuelve a sembrar en granos ----------
+   congelar = deja de grabar; avance = cuántos cuadros por segundo recorre el cabezal dentro de lo congelado */
+const GR = { N:48, buf:[], w:0, h:0, wi:0, filled:0, tick:0, back:0, last:performance.now(), gc:null, gx:null, tc:null, tx:null, mk:null, mkSoft:-1 };
+function grainEnsure(){
+  const w = Math.max(160, Math.round(W/2)), h = Math.max(90, Math.round(H/2));
+  if (GR.w === w && GR.h === h && GR.gc && GR.gc.width === W && GR.gc.height === H) return;
+  GR.w = w; GR.h = h; GR.buf = []; GR.wi = 0; GR.filled = 0;
+  for (let i=0;i<GR.N;i++){ const c = document.createElement('canvas'); c.width = w; c.height = h; GR.buf.push(c); }
+  GR.gc = document.createElement('canvas'); GR.gc.width = W; GR.gc.height = H; GR.gx = GR.gc.getContext('2d');
+  GR.tc = document.createElement('canvas'); GR.tc.width = GR.tc.height = 128; GR.tx = GR.tc.getContext('2d');
+}
+function grainMask(soft){
+  if (GR.mk && Math.abs(GR.mkSoft - soft) < 0.02) return GR.mk;
+  const c = GR.mk || document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.clearRect(0,0,128,128);
+  const g = x.createRadialGradient(64,64,0,64,64,64), inner = clamp(1 - soft, 0, 0.98);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(inner, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0,0,128,128); GR.mk = c; GR.mkSoft = soft; return c;
+}
+function grainPass(){
+  const now = performance.now(), dt = clamp(now - GR.last, 0, 50)/1000; GR.last = now;
+  grainEnsure();
+  const N = GR.N, frozen = E('grano.congelar') === 'sí';
+  if (!frozen){
+    if (++GR.tick % Math.round(P('grano.memoria')) === 0){
+      GR.buf[GR.wi].getContext('2d').drawImage(out, 0, 0, GR.w, GR.h); GR.wi = (GR.wi + 1) % N; GR.filled = Math.min(N, GR.filled + 1); }
+    GR.back = P('grano.posición')*Math.max(0, GR.filled - 1);
+  } else if (GR.filled > 1){
+    GR.back -= dt*P('grano.avance');
+    const L = GR.filled; GR.back = ((GR.back % L) + L) % L;
+  }
+  const mix = P('grano.mezcla');
+  if (mix < 0.01 || GR.filled < 1) return;
+  const gx = GR.gx, L = GR.filled;
+  gx.globalAlpha = 1; gx.globalCompositeOperation = 'source-over';
+  gx.fillStyle = `rgba(0,0,0,${(1 - P('grano.estela')).toFixed(3)})`; gx.fillRect(0, 0, W, H);
+  const n = Math.round(P('grano.densidad')), sz = Math.max(4, P('grano.tamaño')*Math.min(W, H));
+  const sp = P('grano.dispersión'), ds = P('grano.desorden'), soft = P('grano.suavidad'), mk = soft > 0.02 ? grainMask(soft) : null;
+  const kx = GR.w/W, ky = GR.h/H;
+  for (let i=0;i<n;i++){
+    let b = GR.back + (Math.random() - 0.5)*sp*L; b = ((b % L) + L) % L;
+    const src = GR.buf[((GR.wi - 1 - Math.round(b)) % N + N) % N];
+    const sx = Math.random()*(W - sz), sy = Math.random()*(H - sz);
+    const dx = sx + (Math.random() - 0.5)*ds*W*0.4, dy = sy + (Math.random() - 0.5)*ds*H*0.4;
+    if (mk){ const t = GR.tx; t.globalCompositeOperation = 'copy'; t.drawImage(src, sx*kx, sy*ky, sz*kx, sz*ky, 0, 0, 128, 128);
+      t.globalCompositeOperation = 'destination-in'; t.drawImage(mk, 0, 0); gx.globalAlpha = 0.9; gx.drawImage(GR.tc, 0, 0, 128, 128, dx, dy, sz, sz); }
+    else { gx.globalAlpha = 0.9; gx.drawImage(src, sx*kx, sy*ky, sz*kx, sz*ky, dx, dy, sz, sz); }
+  }
+  gx.globalAlpha = 1;
+  octx.globalAlpha = mix; octx.drawImage(GR.gc, 0, 0); octx.globalAlpha = 1;
+}
 function compose(){
   const x = P('mezcla.fader'), mode = E('mezcla.modo');
   octx.globalCompositeOperation = 'source-over'; octx.globalAlpha = 1; octx.fillStyle = '#000'; octx.fillRect(0,0,W,H);
@@ -731,7 +807,10 @@ function compose(){
   const vh = P('voz.color');
   if (ve > 0.01 && P('voz.fuerza') > 0){ octx.globalCompositeOperation = 'color'; octx.fillStyle = `hsla(${vh},85%,55%,${Math.min(1, ve*P('voz.fuerza'))})`; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
   if (act === 'destello' && VOZ.flash > 0.02){ octx.globalCompositeOperation = 'lighter'; octx.fillStyle = `hsla(${vh},90%,60%,${VOZ.flash*0.6})`; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
+  const mc = P('mezcla.color');
+  if (mc < 0.99){ octx.globalCompositeOperation = 'saturation'; octx.fillStyle = `rgba(128,128,128,${(1 - mc).toFixed(3)})`; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
   if (E('mezcla.invertir') === 'sí' || (act === 'invertir' && ve > 0.5)){ octx.globalCompositeOperation = 'difference'; octx.fillStyle = '#fff'; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
+  grainPass();
 }
 
 /* =========================================================
@@ -768,7 +847,7 @@ const PANEL_CSS = `
   .st{font:11px Menlo,monospace;color:#7f7;white-space:pre-wrap}
 `;
 const GROUPS = [['a','Capa A'],['b','Capa B'],['mezcla','Mezcla A / B'],['voz','Voz · detector'],['lfo','LFOs'],
-                ['glitch','Glitch (lento)'],['audio','Audio · sensibilidad'],['código','Código en pantalla (tecla X)']];
+                ['glitch','Glitch (lento)'],['grano','Granulador · final de la cadena (tecla G = congelar)'],['audio','Audio · sensibilidad'],['código','Código en pantalla (tecla X)']];
 let PD = null, PE = {};
 function openPanel(){
   let w = null;
@@ -901,8 +980,9 @@ function statusLines(now){
     `${audioStatus}${audio.on ? ' — ' + audio.name : ''}`,
     audio.on ? `nivel ${(audio.db||-99).toFixed(0)} dB  puerta ${P('audio.puerta')}  actividad ${bar10(ACT)}` : `actividad ${bar10(ACT)}`,
     `grave ${bar10(feat().low)} medio ${bar10(feat().mid)} agudo ${bar10(feat().high)}`,
+    `grano: ${P('grano.mezcla') > 0.01 ? (E('grano.congelar') === 'sí' ? 'CONGELADO  avance ' + P('grano.avance').toFixed(2) + ' c/s' : 'grabando') + '  mezcla ' + P('grano.mezcla').toFixed(2) : 'apagado'}`,
     `voz: ${E('voz.detectar') === 'sí' ? (VOZ.on ? 'DETECTADA' : 'escuchando') + '  p=' + VOZ.p.toFixed(2) + ' ' + bar10(VOZ.p) : 'apagado (V)'}`,
-    `P panel · X código · D estado · V voz`
+    `P panel · X código · D estado · V voz · G congelar`
   ];
 }
 
@@ -918,6 +998,7 @@ tbBtn('B ◀', () => stepScene('b', -1)); tbBtn('B ▶', () => stepScene('b', 1)
 tbBtn('Voz', () => handleKey({key:'v', code:'KeyV', preventDefault(){}}));
 tbBtn('Código', () => handleKey({key:'x', code:'KeyX', preventDefault(){}}));
 tbBtn('Gong', () => fire('kick', 36, 0.9));
+tbBtn('Freeze', () => handleKey({key:'g', code:'KeyG', preventDefault(){}}));
 tbBtn('Info', () => handleKey({key:'d', code:'KeyD', preventDefault(){}}));
 out.addEventListener('pointerdown', () => { if ($('start').style.display === 'none') showToolbar(); });
 
@@ -930,6 +1011,7 @@ function handleKey(e){
   else if (k === 'x'){ const p = PARAMS['código.mostrar']; p.base = 1 - p.base; saveSoon(); }
   else if (k === 'v'){ const p = PARAMS['voz.detectar']; p.base = 1 - p.base; saveSoon(); clog(`voz.detectar = "${E('voz.detectar')}"`); }
   else if (k === 'a') nextAudioInput();
+  else if (k === 'g'){ const p = PARAMS['grano.congelar']; p.base = 1 - p.base; saveSoon(); clog(`grano.congelar = "${E('grano.congelar')}"`); }
   else if (k === 'd'){ const p = PARAMS['código.estado']; p.base = 1 - p.base; saveSoon(); }
   else if (k === 'f'){ const d = document; d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen().catch(()=>{}); }
   else if (k === 'r'){ SCALE = SCALE === 0.75 ? 0.5 : SCALE === 0.5 ? 1 : 0.75; resize(); }
@@ -1102,7 +1184,7 @@ function frame(now){
   updateClock(now, dt); updateAudio(dt, now);
   { const tgt = audio.on && audio.ctx && audio.ctx.state === 'running' ? 1 - P('audio.quietud')*(1 - clamp(audio.level*2.5, 0, 1)) : 1;
     ACT = smooth(ACT, tgt, dt, 120, 700); }
-  updateLFOs(dt); applyVoiceMods(); stepCode(dt);
+  updateLFOs(dt); applyAudioMods(); applyVoiceMods(); stepCode(dt);
   VOZ.flash *= Math.pow(0.5, dt/150);
   kickE *= Math.pow(0.5, dt/90); snareE *= Math.pow(0.5, dt/70); hatE *= Math.pow(0.5, dt/40);
   melE *= Math.pow(0.5, dt/200); beatE *= Math.pow(0.5, dt/120); flashE *= Math.pow(0.5, dt/60);
