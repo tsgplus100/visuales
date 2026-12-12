@@ -11,56 +11,44 @@
 <title>Visuales Live</title>
 <meta name="claude:search" content="Mezclador de visuales en vivo para proyectar, con detector de voz y código matemático corriendo: dos capas A y B con escenas generativas de la familia Niebla (nubes, aurora, humo, respira, bruma) y Cortes (barras, lluvia, persiana, escaneo, reja), modos de fusión, crossfader, espejo, glitch y cuatro LFO asignables a cualquier parámetro. Reacciona al audio de entrada y al MIDI. El panel de control es texto monoespaciado tipo código a la izquierda de la imagen. Herramienta de VJ, video synth.">
 <style>
-/* VOICE  instrumento de escenario: la imagen manda, el control se lee como código vivo
-   IDEA   un editor de código abierto encima de la proyección, como un live coder
-   PICTURE la mezcla A/B a pantalla completa; el panel es texto sobre ella
-   COLOUR negro, texto verde pálido #cfe9cf, valores blancos, modulación ámbar #ffcf6b
-   TYPE   Menlo / SF Mono, un solo cuerpo regulable
-   LAYOUT imagen a sangre; panel en columna izquierda; esquina superior derecha muestra u oculta */
-html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+/* VOICE  instrumento de escenario: la imagen manda; el control vive en un panel aparte
+   IDEA   consola de VJ con su ventana de control, y el código corriendo sobre la imagen
+   PICTURE la mezcla A/B a pantalla completa, con el código abajo a la izquierda
+   COLOUR negro, verde terminal #7f7 en HUD y panel, texto blanco del código
+   TYPE   system-ui en el panel, Menlo en HUD y código
+   LAYOUT imagen a sangre; HUD arriba a la izquierda; barra táctil abajo a la derecha; panel lateral derecho */
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;
+          -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{display:block;width:100vw;height:100vh}
-#pn{position:fixed;left:0;top:0;bottom:0;width:min(450px,52vw);overflow-y:auto;-webkit-overflow-scrolling:touch;box-sizing:border-box;
-    padding:max(10px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
-    font:var(--fs,12px)/1.6 Menlo,"SF Mono",ui-monospace,monospace;color:#cfe9cf;z-index:3;touch-action:pan-y;
-    background:linear-gradient(to right,rgba(0,0,0,var(--bg,.55)) 72%,rgba(0,0,0,0))}
-#pn.off{display:none}
-.r{white-space:pre;overflow:hidden;padding:1px 6px;border-radius:3px;cursor:pointer;touch-action:pan-y}
-.r.sel{background:rgba(140,255,140,.15);color:#fff}
-.c{color:#6f9c78}
-.h{color:#a6eaa6}
-.v{color:#fff}
-.m{color:#ffcf6b}
-.l{color:#ff9a5a}
-.slot{color:#fff;padding:0 3px}
-#code{position:fixed;right:0;bottom:0;width:min(640px,58vw);box-sizing:border-box;z-index:2;pointer-events:none;white-space:pre;overflow:hidden;
-      padding:60px max(14px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) 64px;
-      font:var(--cfs,11px)/1.55 Menlo,"SF Mono",ui-monospace,monospace;color:#cfe9cf;
-      background:linear-gradient(to top,rgba(0,0,0,var(--cbg,.6)) 45%,rgba(0,0,0,0));
-      -webkit-mask-image:linear-gradient(to right,transparent,#000 56px);mask-image:linear-gradient(to right,transparent,#000 56px)}
-#code.off{display:none}
-#code .hd{color:#6f9c78}
-#code .vz{color:var(--vz,#ff7adf)}
-.lk{color:#fff;padding:0 3px}
-#tg{position:fixed;right:0;top:0;width:76px;height:76px;z-index:4}
-#start{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:#000;cursor:pointer;
-       font:14px/1.8 Menlo,"SF Mono",ui-monospace,monospace;color:#cfe9cf;white-space:pre;padding:20px;box-sizing:border-box}
-#start b{color:#fff;font-weight:400}
+body.live{cursor:none}
+#hud{position:fixed;left:12px;top:12px;font:12px/1.45 Menlo,monospace;color:#7f7;background:rgba(0,0,0,.7);
+     padding:8px 10px;white-space:pre;pointer-events:none;border:1px solid #232;max-width:80vw;overflow:hidden}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:9;
+       background:#000;color:#ccc;font:15px system-ui,sans-serif;cursor:pointer;text-align:center;padding:20px}
+#start b{font-size:22px;color:#fff;letter-spacing:.05em}
+#start small{color:#777;max-width:580px;line-height:1.6}
+#ovl{position:fixed;top:0;right:0;bottom:0;width:min(440px,94vw);overflow:auto;-webkit-overflow-scrolling:touch;display:none;cursor:auto;z-index:6;
+     background:rgba(10,10,12,.95);border-left:1px solid #333;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+#tb{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;
+    justify-content:flex-end;gap:6px;max-width:92vw;z-index:5;transition:opacity .4s;opacity:0;pointer-events:none}
+#tb.show{opacity:1;pointer-events:auto}
+#tb button{background:rgba(20,20,24,.85);color:#ddd;border:1px solid #444;border-radius:8px;font:13px system-ui,sans-serif;
+           padding:9px 11px;min-width:44px}
+#tb button:active{background:#264}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="pn"></div>
-<div id="code"></div>
-<div id="tg" aria-label="Mostrar u ocultar panel"></div>
-<div id="start"><div>// visuales.live  v5
-// dos capas · niebla + cortes · 4 lfo · detector de voz
-
-<b>&gt; toca para empezar_</b>
-
-// pide micrófono / entrada de audio
-// panel: toca una línea para elegirla,
-//        arrastra a los lados para cambiarla
-// esquina superior derecha: ocultar panel</div></div>
+<div id="hud"></div>
+<div id="ovl"></div>
+<div id="tb"></div>
+<div id="start">
+  <b>VISUALES LIVE · DOS CAPAS + VOZ</b>
+  <div id="startMsg">Haz clic para empezar (pide permiso de MIDI y de entrada de audio)</div>
+  <small><b style="font-size:14px">P</b> abre el panel de control en otra ventana (llévala a la pantalla del Mac)<br>
+  1–0 escena de la capa A · Mayús + 1–0 capa B · V detector de voz · X código · D info · F pantalla completa · R resolución · A entrada de audio<br>
+  Simular sin audio: ESPACIO gong · J caja · K campana</small>
+</div>
 
 <script>
 {
@@ -132,6 +120,8 @@ defN('código.ritmo', 0.1, 4, 0.05, 0.5);
 defN('código.líneas', 4, 30, 1, 14);
 defN('código.tamaño', 9, 18, 1, 11);
 defN('código.fondo', 0, 1, 0.01, 0.6);
+defN('código.opacidad', 0.1, 1, 0.01, 0.7);
+defN('código.velocidad', 0.02, 1, 0.01, 0.15);
 const SHAPES = ['seno','triángulo','sierra','cuadrada','azar','azar suave'];
 const DIVS = [ {b:0.25,l:'1/16'},{b:0.5,l:'1/8'},{b:1,l:'1 tiempo'},{b:2,l:'2 tiempos'},{b:4,l:'1 compás'},
                {b:8,l:'2 compases'},{b:16,l:'4 compases'},{b:32,l:'8 compases'},{b:64,l:'16 compases'} ];
@@ -178,7 +168,7 @@ restore(store.get('vl4_state'));
 const LOG = []; let lastLogT = 0;
 const CODE = { lines:[], seq:'', n:0, acc:0 };
 function cpush(text, cls){ CODE.lines.push({ text, cls:cls||'', t:performance.now() }); if (CODE.lines.length > 60) CODE.lines.shift(); }
-function clog(s, evt){ const now = performance.now(); if (evt && now - lastLogT < 90) return; lastLogT = now; LOG.push(s); if (LOG.length > 7) LOG.shift(); cpush('> ' + s, 'ev'); }
+function clog(s, evt){ const now = performance.now(); if (evt && now - lastLogT < 90) return; lastLogT = now; LOG.push(s); if (LOG.length > 9) LOG.shift(); cpush('> ' + s, 'ev'); }
 
 /* =========================================================
    LFO
@@ -682,151 +672,208 @@ function compose(){
 }
 
 /* =========================================================
-   PANEL DE TEXTO
+   PANEL DE CONTROL (ventana aparte, o lateral si se bloquea)
    ========================================================= */
-const pn = $('pn');
-const SECTIONS = [
-  { id:'a', title:'capa_a', keys:ORDER.filter(k => k.startsWith('a.')) },
-  { id:'b', title:'capa_b', keys:ORDER.filter(k => k.startsWith('b.')) },
-  { id:'mezcla', title:'mezcla', keys:ORDER.filter(k => k.startsWith('mezcla.')) },
-  { id:'lfo', title:'lfo', keys:[] },
-  { id:'voz', title:'voz', keys:['@vozst','voz.detectar','@vozlearn'].concat(ORDER.filter(k => k.startsWith('voz.') && k !== 'voz.detectar')) },
-  { id:'audio', title:'audio', keys:ORDER.filter(k => k.startsWith('audio.')) },
-  { id:'código', title:'código', keys:ORDER.filter(k => k.startsWith('código.')) },
-  { id:'panel', title:'panel', keys:ORDER.filter(k => k.startsWith('panel.')) }
-];
-for (let i=1;i<=LFO_N;i++) SECTIONS[3].keys.push(`@lfo${i}`, `lfo${i}.destino`, `lfo${i}.forma`, `lfo${i}.sync`, `lfo${i}.vel`, `lfo${i}.div`, `lfo${i}.prof`);
-SECTIONS[5].keys.unshift('@entrada'); SECTIONS[5].keys.push('@diag');
-SECTIONS[7].keys.push('@mem');
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const short = k => k.slice(k.indexOf('.') + 1);
-function render(){
-  let h = '<div class="r c" id="s1"></div><div class="r c" id="s2"></div><div class="r c" id="s3"></div>';
-  for (const s of SECTIONS){
-    const open = UI.open === s.id;
-    h += `<div class="r h" data-sec="${s.id}">${open ? '▾' : '▸'} ${s.title} {<span class="c" id="sum-${s.id}"></span>${open ? '' : ' }'}</div>`;
-    if (!open) continue;
-    for (const k of s.keys){
-      if (k === '@entrada') h += `<div class="r" data-k="@entrada">  entrada      = <span class="v" id="v-entrada"></span></div>`;
-      else if (k === '@vozst') h += `<div class="r c" data-k="@vozst">  // <span id="v-vozst"></span></div>`;
-      else if (k === '@vozlearn') h += `<div class="r" data-k="@vozlearn">  aprender     = <span class="lk" data-learn="voz">[voz]</span><span class="lk" data-learn="fondo">[fondo]</span><span class="lk" data-learn="borrar">[borrar]</span> <span class="c" id="v-vozlearn"></span></div>`;
-      else if (k === '@diag') h += `<div class="r c" data-k="@diag">  // <span id="v-diag"></span></div>`;
-      else if (k === '@mem') h += `<div class="r" data-k="@mem">  memoria      = ${[1,2,3,4].map(n => `<span class="slot" data-slot="${n}">[${n}]</span>`).join('')}  <span class="c">// toca: carga · mantén: guarda</span></div>`;
-      else if (k.startsWith('@lfo')) h += `<div class="r c" data-k="${k}">  // ${k.slice(1)} <span id="v-${k.slice(1)}"></span></div>`;
-      else { const name = s.id === 'lfo' ? k : short(k);
-        h += `<div class="r${UI.sel===k?' sel':''}" data-k="${k}">  ${esc(name.padEnd(13))}= <span class="v" id="v-${k}"></span></div>`; }
-    }
-    h += '<div class="r h">}</div>';
-  }
-  pn.innerHTML = h;
-  updatePanel();
-}
-const decs = p => p.step >= 1 ? 0 : p.step >= 0.01 ? 2 : p.step >= 0.001 ? 3 : 4;
-function valText(k){
-  const p = PARAMS[k], cc = Object.keys(ccMap).find(c => ccMap[c] === k);
-  let t;
-  if (p.t === 'e') t = `"${p.opts[p.base]}"`;
-  else { const v = P(k), mod = Math.abs(p.mod) > 1e-9;
-    t = v.toFixed(decs(p)).padStart(7) + '  ' + bar((v - p.min)/(p.max - p.min));
-    if (mod) t = `<span class="m">${t} ~</span>`; }
-  if (learnKey === k) t += ' <span class="l">← mueve un cc</span>';
-  else if (cc) t += ` <span class="c">cc${cc.split(':')[1]}</span>`;
-  return t;
-}
 let fps = 60;
-function updatePanel(){
-  if (!UI.panel) return;
-  pn.style.setProperty('--fs', P('panel.tamaño') + 'px'); pn.style.setProperty('--bg', P('panel.fondo'));
-  const now = performance.now(), F = feat();
-  const set = (id, html) => { const e = $(id); if (e && e._h !== html){ e.innerHTML = html; e._h = html; } };
-  set('s1', `// visuales.live v5 · ${bpm.toFixed(1)} bpm · ${extClock(now) ? 'midi' : 'int'} · ${bar4+1}.${(Math.floor(beatPos)%4)+1} · ${Math.round(fps)}fps`);
-  set('s2', `// ${esc(audio.on ? audioStatus : audioStatus)} · ${esc(midiStatus)}${ports.length ? ' (' + esc(ports.join(', ')) + ')' : ''}`);
-  set('s3', `// g ${bar(F.low,6)} m ${bar(F.mid,6)} a ${bar(F.high,6)}${E('voz.detectar') === 'sí' ? ` · voz <span class="vz" style="color:hsl(${P('voz.color')},85%,70%)">${bar(VOZ.p,6)}${VOZ.on ? ' VOZ' : ''}</span>` : ''}`);
-  set('sum-a', ` <span class="c">// ${esc(E('a.escena'))}</span>`);
-  set('sum-b', ` <span class="c">// ${esc(E('b.escena'))}</span>`);
-  set('sum-mezcla', ` <span class="c">// ${esc(E('mezcla.modo'))} ${P('mezcla.fader').toFixed(2)}</span>`);
-  set('sum-lfo', ` <span class="c">// ${lfoRT.map(l => (l.val>=0?'+':'') + l.val.toFixed(1)).join(' ')}</span>`);
-  set('sum-audio', ` <span class="c">// ${esc(audio.on ? audio.name : 'sin entrada')}</span>`);
-  set('sum-panel', '');
-  for (const k of ORDER){ const e = $('v-' + k); if (e){ const t = valText(k); if (e._h !== t){ e.innerHTML = t; e._h = t; } } }
-  for (let i=1;i<=LFO_N;i++){ const v = lfoRT[i-1].val, d = E(`lfo${i}.destino`);
-    set('v-lfo'+i, `≈ ${(v>=0?'+':'')+v.toFixed(2)} ${bar(v*0.5+0.5,10)} → ${esc(d)}`); }
-  set('v-entrada', `"${esc(audio.on ? audio.name : 'toca para elegir')}"`);
-  set('v-diag', esc(audioDiag()));
-  set('sum-voz', ` <span class="c">// ${E('voz.detectar') === 'sí' ? (VOZ.on ? 'VOZ' : 'escuchando') : 'apagado'}</span>`);
-  set('sum-código', ` <span class="c">// ${esc(CODE.seq)}</span>`);
-  set('v-vozst', `p ≈ ${VOZ.p.toFixed(2)} ${bar(VOZ.p,10)} ${VOZ.on ? '<span style="color:hsl(' + P('voz.color') + ',85%,70%)">VOZ</span>' : ''}  señal ${bar(VOZ.env,6)}`);
-  const md = VOZ.model;
-  set('v-vozlearn', VOZ.learn ? `// aprendiendo ${VOZ.learn.which}… ${((performance.now() - VOZ.learn.t0)/1000).toFixed(1)}s` : `// voz ${md.voz ? 'ok' : '—'} · fondo ${md.fondo ? 'ok' : '—'}`);
+const PANEL_CSS = `
+  body{margin:0;background:#0c0c0e;color:#ccc;font:12px/1.3 -apple-system,system-ui,sans-serif}
+  #panel{padding:10px 12px 40px}
+  h2{font-size:11px;letter-spacing:.12em;color:#8a8;margin:16px 0 6px;text-transform:uppercase;border-bottom:1px solid #2a2a2a;padding-bottom:4px}
+  h3{font-size:11px;color:#9b9;margin:10px 0 4px;font-weight:600}
+  .row{display:grid;grid-template-columns:120px 1fr 58px 52px;gap:6px;align-items:center;margin:3px 0}
+  .row label{color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .v{font:11px Menlo,monospace;color:#7f7;text-align:right}
+  .row .v.mod{color:#fc6}
+  input[type=range]{width:100%;accent-color:#6c6}
+  select{width:100%}
+  button,select{background:#1b1b1f;color:#ccc;border:1px solid #333;border-radius:4px;font:11px system-ui;padding:3px 6px;cursor:pointer}
+  button:hover{border-color:#6a6}
+  button.on{background:#264;color:#fff;border-color:#6c6}
+  button.learn{font:10px Menlo,monospace;padding:2px 3px}
+  button.learning{background:#a60;color:#fff;animation:bl .5s infinite alternate}
+  @keyframes bl{to{background:#530}}
+  .btns{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+  .meters{display:grid;grid-template-columns:50px 1fr;gap:3px 6px;align-items:center;margin-top:6px}
+  .m{height:8px;background:#1a1a1a;border-radius:2px;overflow:hidden}.m i{display:block;height:100%;background:#6c6;width:0}
+  .m.vz i{background:var(--vz,#f6c)}
+  .lfobar{height:6px;background:#1a1a1a;position:relative;margin:4px 0}
+  .lfobar i{position:absolute;top:0;bottom:0;width:3px;background:#fc6;left:50%}
+  .presets{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  .hint{color:#777;font-size:11px;line-height:1.5;margin-top:6px}
+  .st{font:11px Menlo,monospace;color:#7f7;white-space:pre-wrap}
+`;
+const GROUPS = [['a','Capa A'],['b','Capa B'],['mezcla','Mezcla A / B'],['voz','Voz · detector'],['lfo','LFOs'],
+                ['audio','Audio · sensibilidad'],['código','Código en pantalla (tecla X)']];
+let PD = null, PE = {};
+function openPanel(){
+  let w = null;
+  if (!IS_TOUCH) try{ w = window.open('', 'visuales_controles', 'width=460,height=900'); }catch(e){}
+  if (w && w.document){
+    w.document.open();
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Controles</title><style>${PANEL_CSS}</style></head><body><div id="panel"></div></body></html>`);
+    w.document.close(); buildPanel(w.document); w.focus();
+  } else {
+    const o = $('ovl');
+    if (!o.shadowRoot) o.attachShadow({mode:'open'});
+    o.style.display = o.style.display === 'block' ? 'none' : 'block';
+    o.shadowRoot.innerHTML = `<style>${PANEL_CSS.replace(/body\{/,':host{display:block;')}
+      ${IS_TOUCH ? '.row{grid-template-columns:104px 1fr 50px 48px;margin:9px 0} input[type=range]{height:28px} button,select{font-size:13px;padding:7px 8px}' : ''}</style><div id="panel"></div>`;
+    buildPanel(o.shadowRoot);
+  }
 }
-setInterval(updatePanel, 100);
-function setPanel(on){ UI.panel = on; pn.classList.toggle('off', !on); if (on) render(); saveSoon(); }
-$('tg').addEventListener('click', () => setPanel(!UI.panel));
+function buildPanel(doc){
+  PD = doc; PE = { rows:{}, learn:{}, lfo:[] };
+  const D = doc.ownerDocument || doc, root = doc.getElementById('panel');
+  const el = (tag, props={}, parent=root, html) => { const e = D.createElement(tag); Object.assign(e, props); if (html) e.innerHTML = html; parent.appendChild(e); return e; };
+  if (D !== document) D.addEventListener('keydown', e => { if (e.target.tagName !== 'SELECT') handleKey(e); });
+  if (doc.host){ const cb = el('button', {textContent:'✕ Cerrar panel'});
+    cb.style.cssText = 'position:sticky;top:0;z-index:2;width:100%;padding:10px;font-size:14px;margin-bottom:6px;background:#1b1b1f';
+    cb.onclick = () => { $('ovl').style.display = 'none'; }; }
+  el('h2', {textContent:'Estado'});
+  PE.status = el('div', {className:'st'});
+  const mt = el('div', {className:'meters'}); PE.meters = {};
+  for (const [k, l] of [['low','Graves'],['mid','Medios'],['high','Agudos'],['level','Nivel'],['voz','Voz']]){
+    el('span', {textContent:l}, mt); const m = el('div', {className:'m' + (k==='voz' ? ' vz' : '')}, mt); PE.meters[k] = el('i', {}, m); }
+  const ar = el('div', {className:'row'}); ar.style.gridTemplateColumns = '120px 1fr';
+  el('label', {textContent:'Entrada de audio'}, ar);
+  PE.dev = el('select', {}, ar); PE.dev.onchange = () => initAudio(PE.dev.value);
+  panelRebuildDevices();
+  for (const [g, title] of GROUPS){
+    el('h2', {textContent:title});
+    if (g === 'voz'){
+      const b = el('div', {className:'btns'});
+      PE.vozBtn = el('button', {}, b); PE.vozBtn.onclick = () => { const p = PARAMS['voz.detectar']; p.base = 1 - p.base; saveSoon(); };
+      for (const [w, l] of [['voz','Aprender voz (3 s)'],['fondo','Aprender fondo (3 s)'],['borrar','Borrar aprendizaje']]){
+        const x = el('button', {textContent:l}, b); x.onclick = () => voiceLearnAction(w); }
+      PE.vozSt = el('div', {className:'st'});
+      ORDER.filter(k => k.startsWith('voz.') && k !== 'voz.detectar').forEach(k => paramRow(k, el));
+    } else if (g === 'lfo'){
+      for (let i=1;i<=LFO_N;i++){ el('h3', {textContent:`LFO ${i}`});
+        ['destino','forma','sync','vel','div','prof'].forEach(s => paramRow(`lfo${i}.${s}`, el));
+        const lb = el('div', {className:'lfobar'}); PE.lfo[i-1] = el('i', {}, lb); }
+    } else ORDER.filter(k => k.startsWith(g + '.')).forEach(k => paramRow(k, el));
+  }
+  el('h2', {textContent:'Memorias'});
+  const pr = el('div', {className:'presets'});
+  for (let s=1;s<=4;s++){ const b1 = el('button', {textContent:`Guardar ${s}`}, pr);
+    b1.onclick = () => { store.set(`vl4_slot${s}`, snapshot()); b1.textContent = '✓ guardado'; setTimeout(() => b1.textContent = `Guardar ${s}`, 900); }; }
+  for (let s=1;s<=4;s++){ const b2 = el('button', {textContent:`Cargar ${s}`}, pr);
+    b2.onclick = () => { const v = store.get(`vl4_slot${s}`); if (v){ restore(v); saveSoon(); buildPanel(PD); } }; }
+  const rs = el('button', {textContent:'Volver todo a valores iniciales'}); rs.style.marginTop = '8px';
+  rs.onclick = () => { for (const k of ORDER) PARAMS[k].base = PARAMS[k].def; saveSoon(); buildPanel(PD); };
+  el('div', {className:'hint'}, root,
+    '<b>MIDI learn:</b> aprieta el botón <b>MIDI</b> de un parámetro y mueve una perilla que mande CC. Doble clic en el botón borra la asignación.<br>' +
+    'El valor en <span style="color:#fc6">amarillo</span> lo está moviendo un LFO o la señal de la voz. Doble clic en un slider lo vuelve a su valor inicial.<br>' +
+    '<b>Voz:</b> enciende el detector, aprieta «Aprender voz» mientras suena solo la voz y «Aprender fondo» mientras suenan solo los drones.<br>' +
+    'Todo se guarda solo en este navegador. Las memorias 1–4 guardan ajustes completos.');
+}
+function paramRow(k, el){
+  const p = PARAMS[k];
+  const r = el('div', {className:'row'});
+  el('label', {textContent:short(k), title:k}, r);
+  let ctl;
+  if (p.t === 'n'){ ctl = el('input', {type:'range', min:p.min, max:p.max, step:p.step, value:p.base}, r);
+    ctl.oninput = () => { p.base = +ctl.value; saveSoon(); };
+    ctl.ondblclick = () => { p.base = p.def; ctl.value = p.def; saveSoon(); }; }
+  else { ctl = el('select', {}, r); const O = ((PD.ownerDocument || PD).defaultView || window).Option;
+    p.opts.forEach((o, i) => ctl.appendChild(new O(o, i))); ctl.value = p.base;
+    ctl.onchange = () => { p.base = +ctl.value; saveSoon(); }; }
+  const v = el('span', {className:'v'}, r);
+  const b = el('button', {className:'learn'}, r);
+  b.onclick = () => { learnKey = learnKey === k ? null : k; panelRebuildLearn(); };
+  b.ondblclick = () => { for (const c in ccMap) if (ccMap[c] === k) delete ccMap[c]; learnKey = null; saveSoon(); panelRebuildLearn(); };
+  PE.rows[k] = { ctl, v }; PE.learn[k] = b;
+  panelRebuildLearn();
+}
+function panelAlive(){ try{ return PD && (PD.host || (PD.defaultView && !PD.defaultView.closed)); }catch(e){ return false; } }
+function panelRebuildLearn(){
+  if (!panelAlive()) return;
+  for (const k in PE.learn){ const cc = Object.keys(ccMap).find(c => ccMap[c] === k), b = PE.learn[k];
+    b.textContent = learnKey === k ? 'mueve…' : cc ? 'CC' + cc.split(':')[1] : 'MIDI';
+    b.className = 'learn' + (learnKey === k ? ' learning' : cc ? ' on' : ''); }
+}
+function panelRebuildDevices(){
+  if (!panelAlive() || !PE.dev) return;
+  const O = ((PD.ownerDocument || PD).defaultView || window).Option;
+  PE.dev.innerHTML = '';
+  if (!audio.devices.length){ PE.dev.appendChild(new O('(sin permiso de audio aún)', '')); return; }
+  audio.devices.forEach(d => PE.dev.appendChild(new O(d.label || 'entrada', d.deviceId)));
+  PE.dev.value = currentDeviceId();
+}
+function voiceLearnAction(w){
+  if (!audio.on){ clog('voz.aprender: primero activa una entrada de audio'); return; }
+  if (w === 'borrar'){ VOZ.model = {}; store.set('vl4_voz', VOZ.model); clog('voz.modelo = {}  // vuelve al detector básico'); }
+  else startLearn(w);
+}
+setInterval(() => {
+  if (!panelAlive()) return;
+  const now = performance.now(), F = feat(), act = PD.activeElement;
+  PE.status.textContent = `${midiStatus} · ${ports.length ? ports.join(', ') : 'sin entradas MIDI'}\n` +
+    `Clock ${extClock(now) ? 'externo' : 'interno'} ${bpm.toFixed(1)} BPM · compás ${bar4+1}.${(Math.floor(beatPos)%4)+1}\n${audioStatus}\n${audioDiag()}`;
+  for (const k of ['low','mid','high','level']) PE.meters[k].style.width = (clamp(F[k],0,1)*100) + '%';
+  PE.meters.voz.style.width = (VOZ.p*100) + '%';
+  (PD.host || PD.body).style && (PD.host || PD.body).style.setProperty('--vz', `hsl(${P('voz.color')},85%,65%)`);
+  if (PE.vozBtn){ const on = E('voz.detectar') === 'sí'; PE.vozBtn.textContent = on ? '● Detector de voz ENCENDIDO' : '○ Detector de voz apagado'; PE.vozBtn.classList.toggle('on', on); }
+  if (PE.vozSt){ const md = VOZ.model;
+    PE.vozSt.textContent = (VOZ.learn ? `aprendiendo ${VOZ.learn.which}… ${((now - VOZ.learn.t0)/1000).toFixed(1)} s\n` : '') +
+      `p = ${VOZ.p.toFixed(2)} ${VOZ.on ? '· VOZ' : ''} · señal ${VOZ.env.toFixed(2)} · aprendido: voz ${md.voz ? 'sí' : 'no'}, fondo ${md.fondo ? 'sí' : 'no'}`; }
+  for (const k in PE.rows){ const p = PARAMS[k], r = PE.rows[k];
+    if (p.t === 'n'){ const val = P(k);
+      r.v.textContent = Math.abs(val) >= 100 ? val.toFixed(0) : Math.abs(val) >= 1 ? val.toFixed(2) : val.toFixed(3);
+      r.v.className = 'v' + (Math.abs(p.mod) > 1e-9 ? ' mod' : ''); }
+    if (r.ctl !== act && String(r.ctl.value) !== String(p.base)) r.ctl.value = p.base; }
+  lfoRT.forEach((L, i) => { if (PE.lfo[i]) PE.lfo[i].style.left = `calc(${(L.val*0.5+0.5)*100}% - 1px)`; });
+}, 80);
 
-/* ---------- gestos sobre el panel ---------- */
-let ptr = null, lastTap = { k:null, t:0 };
-function setSel(k){ UI.sel = k; for (const e of pn.querySelectorAll('.r.sel')) e.classList.remove('sel');
-  const e = pn.querySelector(`[data-k="${CSS.escape(k)}"]`); if (e) e.classList.add('sel'); }
-pn.addEventListener('pointerdown', e => {
-  const row = e.target.closest('.r'); if (!row) return;
-  const k = row.dataset.k, slot = e.target.closest('[data-slot]'), lrn = e.target.closest('[data-learn]');
-  ptr = { row, k, sec:row.dataset.sec, lrn: lrn ? lrn.dataset.learn : '', slot: slot ? +slot.dataset.slot : 0, x0:e.clientX, y0:e.clientY, moved:false, long:false, id:e.pointerId };
-  if (k && PARAMS[k]){ ptr.v0 = PARAMS[k].base; setSel(k); }
-  ptr.timer = setTimeout(() => { if (!ptr || ptr.moved) return; ptr.long = true;
-    if (ptr.slot){ store.set('vl4_slot' + ptr.slot, snapshot()); clog(`memoria.guardar(${ptr.slot})`); }
-    else if (ptr.k && PARAMS[ptr.k]){ learnKey = learnKey === ptr.k ? null : ptr.k; if (learnKey) clog(`midi.aprender("${learnKey}")`); } }, 600);
-});
-pn.addEventListener('pointermove', e => {
-  if (!ptr || e.pointerId !== ptr.id) return;
-  const dx = e.clientX - ptr.x0, dy = e.clientY - ptr.y0;
-  if (!ptr.moved){ if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)){ ptr.moved = true; try{ ptr.row.setPointerCapture(e.pointerId); }catch(_){} } else return; }
-  const p = ptr.k && PARAMS[ptr.k]; if (!p) return;
-  if (p.t === 'n'){ const span = pn.clientWidth*0.8;
-    p.base = clamp(Math.round((ptr.v0 + dx/span*(p.max - p.min))/p.step)*p.step, p.min, p.max); }
-  else { const n = p.opts.length; p.base = (((ptr.v0 + Math.round(dx/34)) % n) + n) % n; }
-  saveSoon();
-});
-function endPtr(e, cancel){
-  if (!ptr) return; clearTimeout(ptr.timer);
-  const p = ptr; ptr = null;
-  if (cancel || p.moved || p.long) return;
-  if (p.sec){ UI.open = UI.open === p.sec ? null : p.sec; render(); saveSoon(); return; }
-  if (p.slot){ const v = store.get('vl4_slot' + p.slot); if (v){ restore(v); render(); saveSoon(); clog(`memoria.cargar(${p.slot})`); } else clog(`memoria ${p.slot} vacía: mantén para guardar`); return; }
-  if (p.k === '@entrada'){ nextAudioInput(); return; }
-  if (p.lrn){ if (!audio.on){ clog('voz.aprender: primero activa una entrada de audio'); return; }
-    if (p.lrn === 'borrar'){ VOZ.model = {}; store.set('vl4_voz', VOZ.model); clog('voz.modelo = {}  // vuelve al detector básico'); }
-    else startLearn(p.lrn); return; }
-  const q2 = p.k && PARAMS[p.k]; if (!q2) return;
-  const now = performance.now();
-  if (q2.t === 'e'){ q2.base = (q2.base + 1) % q2.opts.length; saveSoon(); }
-  else if (lastTap.k === p.k && now - lastTap.t < 320){ q2.base = q2.def; saveSoon(); clog(`${p.k} = ${q2.def}  // valor inicial`); }
-  lastTap = { k:p.k, t:now };
+/* ---------- HUD ---------- */
+let showHud = !IS_TOUCH, hudT = 0;
+const hud = $('hud'); hud.style.display = showHud ? '' : 'none';
+const bar10 = v => '█'.repeat(Math.round(clamp(v,0,1)*10)).padEnd(10, '·');
+function updateHud(now){
+  if (!showHud || now - hudT < 100) return; hudT = now;
+  hud.textContent = `${midiStatus}\nEntradas MIDI: ${ports.length ? ports.join(', ') : '(ninguna)'}\n` +
+    `Clock: ${extClock(now) ? 'EXTERNO' : 'interno'}  ${bpm.toFixed(1)} BPM  ${transportKnown ? (running?'▶':'■') : ''}  Compás ${bar4+1}.${(Math.floor(beatPos)%4)+1}\n` +
+    `A: ${E('a.escena')}   B: ${E('b.escena')}   ${E('mezcla.modo')} ${P('mezcla.fader').toFixed(2)}   Res ${Math.round(SCALE*100)}%\n` +
+    `${audioStatus}${audio.on ? ' — ' + audio.name : ''}\n` +
+    `Voz: ${E('voz.detectar') === 'sí' ? (VOZ.on ? 'DETECTADA' : 'escuchando') + '  p=' + VOZ.p.toFixed(2) : 'apagado (tecla V)'}\n` +
+    (audio.on ? `grave ${bar10(audio.low)} medio ${bar10(audio.mid)} agudo ${bar10(audio.high)}\n` : '') +
+    `P = panel de control   D = ocultar esto\n\n` + LOG.join('\n');
 }
-pn.addEventListener('pointerup', e => endPtr(e, false));
-pn.addEventListener('pointercancel', e => endPtr(e, true));
+
+/* ---------- barra táctil ---------- */
+const tb = $('tb'); let tbT = 0;
+function showToolbar(){ tb.classList.add('show'); clearTimeout(tbT); tbT = setTimeout(() => tb.classList.remove('show'), 4500); }
+function tbBtn(label, fn){ const b = document.createElement('button'); b.textContent = label;
+  b.addEventListener('click', e => { e.stopPropagation(); fn(); showToolbar(); }); tb.appendChild(b); return b; }
+const stepScene = (id, d) => { const p = PARAMS[id + '.escena']; p.base = (p.base + d + p.opts.length) % p.opts.length; saveSoon(); };
+tbBtn('☰ Panel', () => openPanel());
+tbBtn('A ◀', () => stepScene('a', -1)); tbBtn('A ▶', () => stepScene('a', 1));
+tbBtn('B ◀', () => stepScene('b', -1)); tbBtn('B ▶', () => stepScene('b', 1));
+tbBtn('Voz', () => handleKey({key:'v', code:'KeyV', preventDefault(){}}));
+tbBtn('Código', () => handleKey({key:'x', code:'KeyX', preventDefault(){}}));
+tbBtn('Gong', () => fire('kick', 36, 0.9));
+tbBtn('Info', () => handleKey({key:'d', code:'KeyD', preventDefault(){}}));
+out.addEventListener('pointerdown', () => { if ($('start').style.display === 'none') showToolbar(); });
 
 /* ---------- teclado ---------- */
-function visibleKeys(){ return [...pn.querySelectorAll('.r[data-k]')].map(e => e.dataset.k).filter(k => PARAMS[k]); }
-function nudge(k, dir){ const p = PARAMS[k]; if (!p) return;
-  if (p.t === 'n') p.base = clamp(Math.round((p.base + dir*(p.max - p.min)/50)/p.step)*p.step, p.min, p.max);
-  else p.base = (p.base + dir + p.opts.length) % p.opts.length;
-  saveSoon(); }
-addEventListener('keydown', e => {
-  const k = e.key;
-  if (k === 'h' || k === 'H') setPanel(!UI.panel);
-  else if (k === 'ArrowDown' || k === 'ArrowUp'){ e.preventDefault(); const v = visibleKeys(); if (!v.length) return;
-    let i = v.indexOf(UI.sel); i = i < 0 ? 0 : clamp(i + (k === 'ArrowDown' ? 1 : -1), 0, v.length-1); setSel(v[i]);
-    const el = pn.querySelector(`[data-k="${CSS.escape(v[i])}"]`); el && el.scrollIntoView({block:'nearest'}); }
-  else if (k === 'ArrowLeft' || k === 'ArrowRight'){ e.preventDefault(); if (UI.sel) nudge(UI.sel, k === 'ArrowRight' ? 1 : -1); }
-  else if (k === 'Tab'){ e.preventDefault(); const ids = SECTIONS.map(s => s.id); UI.open = ids[(ids.indexOf(UI.open) + 1) % ids.length]; render(); saveSoon(); }
+function handleKey(e){
+  const k = (e.key || '').toLowerCase(), code = e.code || '';
+  const dm = code.match(/^Digit(\d)$/);
+  if (dm){ const i = (+dm[1] + 9) % 10, id = e.shiftKey ? 'b' : 'a'; PARAMS[id + '.escena'].base = i; saveSoon(); return; }
+  if (k === 'p') openPanel();
+  else if (k === 'x'){ const p = PARAMS['código.mostrar']; p.base = 1 - p.base; saveSoon(); }
+  else if (k === 'v'){ const p = PARAMS['voz.detectar']; p.base = 1 - p.base; saveSoon(); clog(`voz.detectar = "${E('voz.detectar')}"`); }
+  else if (k === 'a') nextAudioInput();
+  else if (k === 'd'){ showHud = !showHud; hud.style.display = showHud ? '' : 'none'; }
+  else if (k === 'f'){ const d = document; d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen().catch(()=>{}); }
+  else if (k === 'r'){ SCALE = SCALE === 0.75 ? 0.5 : SCALE === 0.5 ? 1 : 0.75; resize(); }
   else if (k === ' '){ e.preventDefault(); fire('kick', 36, 0.9); }
   else if (k === 'j') fire('snare', 38, 0.9);
   else if (k === 'k') fire('hat', 42, 0.8);
-  else if (k === 'f'){ const d = document; d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen().catch(()=>{}); }
-  else if (k === 'v'){ const p = PARAMS['voz.detectar']; p.base = 1 - p.base; saveSoon(); clog(`voz.detectar = "${E('voz.detectar')}"`); }
-  else if (k === 'c'){ const p = PARAMS['código.mostrar']; p.base = 1 - p.base; saveSoon(); }
-  else if (k === 'r'){ SCALE = SCALE === 0.75 ? 0.5 : SCALE === 0.5 ? 1 : 0.75; resize(); }
-});
+}
+addEventListener('keydown', handleKey);
 
 /* =========================================================
    CÓDIGO CORRIENDO (abajo a la derecha, con degradé)
@@ -907,24 +954,40 @@ function stepCode(dt){
   while (CODE.acc >= 1 && guard++ < 4){ CODE.acc -= 1; cpush(seqLine(CODE.seq), 'sq'); CODE.n++; }
   if (CODE.acc > 4) CODE.acc = 0;
 }
-const codeEl = $('code');
-function renderCode(){
-  const on = E('código.mostrar') === 'sí'; codeEl.classList.toggle('off', !on); if (!on) return;
-  codeEl.style.setProperty('--cfs', P('código.tamaño') + 'px'); codeEl.style.setProperty('--cbg', P('código.fondo'));
-  codeEl.style.setProperty('--vz', `hsl(${P('voz.color')},85%,70%)`);
-  const now = performance.now(), n = Math.round(P('código.líneas')), ls = CODE.lines.slice(-n);
-  let h = (HEAD[CODE.seq] || []).map(t => `<div class="hd">${esc(t)}</div>`).join('') + '<div> </div>';
-  ls.forEach((l, i) => {
-    const age = (i + 1)/ls.length, newest = i === ls.length - 1;
-    const shown = Math.min(l.text.length, Math.floor((now - l.t)*0.09) + 1);
-    let t = esc(l.text.slice(0, shown));
-    if (newest) t += Math.floor(now/450) % 2 ? '▌' : ' ';
-    const op = (0.12 + 0.88*age*age).toFixed(2);
-    h += `<div class="${l.cls === 'vz' ? 'vz' : ''}" style="opacity:${op}">${t}</div>`;
+function drawCode(target, now){
+  if (E('código.mostrar') !== 'sí') return;
+  const fs = Math.max(6, Math.round(P('código.tamaño')*SCALE)), lh = fs*1.4, pad = fs*1.3, A = P('código.opacidad');
+  const maxChars = Math.floor((W*0.6)/(fs*0.62)), F = feat();
+  const head = [`t=${beatPos.toFixed(2)}  bpm=${bpm.toFixed(1)}  low=${F.low.toFixed(2)} mid=${F.mid.toFixed(2)} high=${F.high.toFixed(2)}${E('voz.detectar') === 'sí' ? '  voz=' + VOZ.p.toFixed(2) : ''}`]
+               .concat(HEAD[CODE.seq] || []);
+  const nLog = Math.max(0, Math.round(P('código.líneas')) - head.length - 1), logs = CODE.lines.slice(-nLog);
+  const vh = P('voz.color');
+  target.save();
+  target.font = `${fs}px Menlo, Monaco, "Courier New", monospace`; target.textBaseline = 'alphabetic';
+  let y = H - pad - (head.length + 1 + logs.length - 1)*lh;
+  if (P('código.fondo') > 0){
+    let wmax = 0; for (const t of head) wmax = Math.max(wmax, target.measureText(t.slice(0, maxChars)).width);
+    for (const e of logs) wmax = Math.max(wmax, target.measureText('  ' + e.text.slice(0, maxChars)).width);
+    const bx = pad*0.5, by = y - fs*1.3, bw = wmax + pad, bh = H - by - pad*0.4, cb = P('código.fondo');
+    const g = target.createLinearGradient(bx, 0, bx + bw + pad*2, 0);
+    g.addColorStop(0, `rgba(0,0,0,${cb})`); g.addColorStop(0.85, `rgba(0,0,0,${cb*0.8})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    target.fillStyle = g; target.fillRect(bx, by, bw + pad*2, bh);
+  }
+  head.forEach((t, i) => { target.fillStyle = `rgba(255,255,255,${A*(i === 0 ? 0.55 : 0.4)})`; target.fillText(t.slice(0, maxChars), pad, y); y += lh; });
+  y += lh;
+  const cps = P('código.velocidad');
+  logs.forEach((e, i) => {
+    const age = (i + 1)/logs.length, newest = i === logs.length - 1;
+    const shown = Math.min(e.text.length, Math.floor((now - e.t)*cps) + 1);
+    let t = e.text.slice(0, Math.min(shown, maxChars));
+    if (newest && shown < e.text.length && Math.floor(now/250)%2) t += '▌';
+    if (newest && shown >= e.text.length && Math.floor(now/500)%2) t += ' ▌';
+    const a = A*(e.cls === 'ev' ? 0.55 : 1)*(0.2 + 0.8*age*age);
+    target.fillStyle = e.cls === 'vz' ? `hsla(${vh},85%,70%,${Math.min(1, a*1.3)})` : `rgba(255,255,255,${a})`;
+    target.fillText('  ' + t, pad, y); y += lh;
   });
-  if (codeEl._h !== h){ codeEl.innerHTML = h; codeEl._h = h; }
+  target.restore();
 }
-setInterval(renderCode, 60);
 
 /* =========================================================
    BUCLE
@@ -940,6 +1003,8 @@ function frame(now){
   const F = feat();
   for (const L of LAYERS) renderLayer(L, dt, F);
   compose();
+  drawCode(octx, now);
+  updateHud(now);
   requestAnimationFrame(frame);
 }
 
@@ -947,14 +1012,21 @@ function frame(now){
 let wakeLock = null;
 async function keepAwake(){ try{ if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); }catch(e){} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
-pn.classList.toggle('off', !UI.panel);
-render();
+if (IS_TOUCH){
+  SCALE = 0.75; resize();
+  $('startMsg').innerHTML = 'Toca para empezar<br><small>Pide permiso de micrófono. Toca la pantalla para ver los controles.</small>';
+  document.querySelector('#start small').innerHTML =
+    'En iPad no hay MIDI en el navegador: los visuales responden al <b>audio</b> (micrófono o interfaz USB-C).<br>' +
+    'Toca la imagen para ver la barra: <b>☰ Panel</b> abre los controles, <b>Voz</b> enciende el detector.<br>' +
+    'Para pantalla completa: Compartir → «Agregar a pantalla de inicio» y ábrelo desde el ícono.';
+}
 requestAnimationFrame(frame);
 $('start').addEventListener('click', e => {
-  e.currentTarget.style.display = 'none';
+  e.currentTarget.style.display = 'none'; document.body.classList.add('live');
   // iPad: el motor de audio tiene que nacer y despertar dentro del mismo toque
   try{ if (!audio.ctx){ const AC = window.AudioContext || window.webkitAudioContext; audio.ctx = new AC(); } audio.ctx.resume(); }catch(err){}
   initMIDI(); initAudio(); keepAwake(); clog('visuales.start()');
+  if (IS_TOUCH) showToolbar();
 });
 }
 </script>
