@@ -43,7 +43,7 @@ body.live{cursor:none}
 <div id="ovl"></div>
 <div id="tb"></div>
 <div id="start">
-  <b>VISUALES LIVE · v13</b>
+  <b>VISUALES LIVE · v15</b>
   <div id="startMsg">Haz clic para empezar (pide permiso de MIDI y de entrada de audio)</div>
   <small><b style="font-size:14px">P</b> abre el panel de control en otra ventana (llévala a la pantalla del Mac)<br>
   1–0 escena de la capa A · Mayús + 1–0 capa B · V detector de voz · X código · D info · F pantalla completa · R resolución · A entrada de audio<br>
@@ -103,6 +103,7 @@ defN('mezcla.timbre', 0, 1, 0.01, 0.5);
 defN('mezcla.color', 0, 1, 0.01, 1);
 defN('grano.mezcla', 0, 1, 0.01, 0);
 defE('grano.congelar', ['no','sí'], 'no');
+defE('grano.modo', ['granos','imagen'], 'granos');
 defN('grano.avance', -6, 6, 0.05, 0.5);
 defN('grano.posición', 0, 1, 0.01, 0);
 defN('grano.memoria', 1, 12, 1, 3);
@@ -157,7 +158,8 @@ defN('auto.monotonía', 0, 1, 0.01, 0.8);
 defN('auto.color', 0, 1, 0.01, 0.4);
 defN('auto.inercia', 2, 60, 1, 20);
 defN('auto.sensibilidad', 0, 1, 0.01, 0.5);
-defE('auto.escenas', ['no','sí'], 'no');
+defE('auto.escenas', ['no','sí'], 'sí');
+defN('auto.duración', 3, 60, 1, 15);
 defN('código.eco', 0, 1, 0.01, 0);
 defN('código.zoom', 1.2, 6, 0.05, 2.5);
 defN('código.opacidad', 0.1, 1, 0.01, 0.85);
@@ -186,10 +188,11 @@ for (let i=1;i<=LFO_N;i++){ const p = PARAMS[`lfo${i}.destino`]; p.opts = DESTS;
 
 /* ---------- guardar / cargar ---------- */
 let ccMap = { '*:1':'mezcla.fader' };
+let keyMap = {};   // código de tecla → { k: parámetro, label }
 const UI = { open:'a', panel:true, sel:null };
 function snapshot(){
   const p = {}; for (const k of ORDER){ const q = PARAMS[k]; p[k] = q.t==='e' ? q.opts[q.base] : q.base; }
-  return { v:9, p, cc:ccMap, open:UI.open, panel:UI.panel };
+  return { v:9, p, km:keyMap, cc:ccMap, open:UI.open, panel:UI.panel };
 }
 function restore(s){
   if (!s || !s.p) return;
@@ -198,6 +201,7 @@ function restore(s){
   if (!s.v || s.v < 8){ PARAMS['código.secuencia'].base = 0; PARAMS['código.líneas'].base = PARAMS['código.líneas'].def; }
   if (!s.v || s.v < 7){ for (const k of ['audio.subida','audio.caída','audio.umbral_graves','audio.umbral_agudos','audio.puerta']) PARAMS[k].base = PARAMS[k].def; }
   if (s.cc) ccMap = s.cc;
+  if (s.km) keyMap = s.km;
   if (s.open !== undefined) UI.open = s.open;
   if (s.panel !== undefined) UI.panel = s.panel;
 }
@@ -446,7 +450,7 @@ function updateVoice(dt, now, db){
    INTERPRETACIÓN: lee timbre, energía y pulso en dos memorias (corta ≈ 6 s, larga ≈ 60 s).
    Cuando la corta se aleja de la larga hay un cambio de sección; todo se mueve lento (inercia).
    ========================================================= */
-const MOOD = { s:null, l:null, ons:0, rate:0, dist:0, sec:1, lastSec:-1e9, hueOff:0, hueT:0, cur:{}, why:'' };
+const MOOD = { over:0, goal:-1, s:null, l:null, ons:0, rate:0, dist:0, sec:1, lastSec:-1e9, hueOff:0, hueT:0, cur:{}, why:'' };
 function moodVec(){ const tex = audio.high/(audio.low + audio.high + 1e-3);
   return [audio.level, audio.cent, tex, clamp(MOOD.rate/40, 0, 1)]; }
 function updateMood(dt, now){
@@ -459,16 +463,22 @@ function updateMood(dt, now){
   const w = [1.2, 1.6, 1.0, 0.8]; let d = 0; for (let i=0;i<4;i++) d += w[i]*Math.abs(MOOD.s[i] - MOOD.l[i]);
   MOOD.dist = d;
   const thr = 0.45 - P('auto.sensibilidad')*0.33;
-  if (E('auto.activo') === 'sí' && ACT > 0.2 && d > thr && now - MOOD.lastSec > 45000){
+  // el cambio tiene que sostenerse 'duración' segundos: un golpe fuerte y corto no cuenta
+  if (ACT > 0.2 && d > thr) MOOD.over += dt; else MOOD.over = Math.max(0, MOOD.over - dt*2);
+  if (E('auto.activo') === 'sí' && MOOD.over > P('auto.duración')*1000 && now - MOOD.lastSec > 45000){
+    MOOD.over = 0;
     MOOD.sec++; MOOD.lastSec = now;
     const arrow = (a, b) => a > b + 0.04 ? '↑' : a < b - 0.04 ? '↓' : '=';
     MOOD.why = `energía ${arrow(MOOD.s[0], MOOD.l[0])} brillo ${arrow(MOOD.s[1], MOOD.l[1])} textura ${arrow(MOOD.s[2], MOOD.l[2])} pulso ${arrow(MOOD.s[3], MOOD.l[3])}`;
     MOOD.hueT = MOOD.hueOff + (Math.random() < 0.5 ? -1 : 1)*(20 + Math.random()*40)*P('auto.color');
     cpush(`sección(${MOOD.sec})  // ${MOOD.why}`, 'vz');
     if (E('auto.escenas') === 'sí'){
-      const L = P('mezcla.fader') < 0.5 ? 'b' : 'a', p = PARAMS[L + '.escena'], fam = SCENE_LIST[p.base].split('.')[0];
+      // cambia la escena de la capa que está oculta y luego cruza el fader hacia ella, lento
+      const hidden = P('mezcla.fader') < 0.5 ? 'b' : 'a', p = PARAMS[hidden + '.escena'], fam = SCENE_LIST[p.base].split('.')[0];
       const opts = SCENE_LIST.map((n, i) => [n, i]).filter(([n, i]) => n.startsWith(fam) && i !== p.base);
       p.base = opts[(Math.random()*opts.length)|0][1]; saveSoon();
+      MOOD.goal = hidden === 'b' ? 0.85 : 0.15;
+      cpush(`${hidden}.escena = "${SCENE_LIST[p.base]}"  // crossfade hacia ${hidden}`, 'vz');
     }
     for (let i=0;i<4;i++) MOOD.l[i] += (MOOD.s[i] - MOOD.l[i])*0.5;
   }
@@ -495,6 +505,7 @@ function applyMoodMods(dt){
     moodMod(id + '.densidad', (arousal - 0.4)*0.4*I, dt);
     moodMod(id + '.estela', (0.4 - arousal)*0.12*I, dt);
   }
+  if (MOOD.goal >= 0) moodMod('mezcla.fader', (MOOD.goal - PARAMS['mezcla.fader'].base)*Math.min(1, I*1.5), dt);
   moodMod('glitch.velocidad', pu*0.25*I, dt);
   moodMod('código.ritmo', (pu - 0.3)*0.8*I, dt);
 }
@@ -810,7 +821,7 @@ function glitchPass(){
 }
 /* ---------- granulador de imagen: guarda los últimos segundos y los vuelve a sembrar en granos ----------
    congelar = deja de grabar; avance = cuántos cuadros por segundo recorre el cabezal dentro de lo congelado */
-const GR = { N:48, buf:[], w:0, h:0, wi:0, filled:0, tick:0, back:0, last:performance.now(), gc:null, gx:null, tc:null, tx:null, mk:null, mkSoft:-1 };
+const GR = { auto:false, N:48, buf:[], w:0, h:0, wi:0, filled:0, tick:0, back:0, last:performance.now(), gc:null, gx:null, tc:null, tx:null, mk:null, mkSoft:-1 };
 function grainEnsure(){
   const w = Math.max(160, Math.round(W/2)), h = Math.max(90, Math.round(H/2));
   if (GR.w === w && GR.h === h && GR.gc && GR.gc.width === W && GR.gc.height === H) return;
@@ -826,6 +837,11 @@ function grainMask(soft){
   g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(inner, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   x.fillStyle = g; x.fillRect(0,0,128,128); GR.mk = c; GR.mkSoft = soft; return c;
 }
+function toggleFreeze(){
+  const p = PARAMS['grano.congelar']; p.base = 1 - p.base;
+  GR.auto = p.base === 1 && P('grano.mezcla') < 0.05;   // si el granulador estaba apagado, el freeze lo enciende solo
+  saveSoon(); clog(`grano.congelar = "${E('grano.congelar')}"${GR.auto ? '  // mezcla automática' : ''}`);
+}
 function grainPass(){
   const now = performance.now(), dt = clamp(now - GR.last, 0, 50)/1000; GR.last = now;
   grainEnsure();
@@ -838,9 +854,15 @@ function grainPass(){
     GR.back -= dt*P('grano.avance');
     const L = GR.filled; GR.back = ((GR.back % L) + L) % L;
   }
-  const mix = P('grano.mezcla');
+  const mix = Math.max(P('grano.mezcla'), GR.auto && frozen ? 1 : 0);
   if (mix < 0.01 || GR.filled < 1) return;
   const gx = GR.gx, L = GR.filled;
+  if (E('grano.modo') === 'imagen'){   // la imagen completa, quieta, fundiendo de un cuadro al siguiente
+    const i0 = Math.floor(GR.back), fr = GR.back - i0, f = i => GR.buf[((GR.wi - 1 - (i % L)) % N + N) % N];
+    octx.globalAlpha = mix; octx.drawImage(f(i0), 0, 0, W, H);
+    if (fr > 0.01 && L > 1){ octx.globalAlpha = mix*fr; octx.drawImage(f(i0 + 1), 0, 0, W, H); }
+    octx.globalAlpha = 1; return;
+  }
   gx.globalAlpha = 1; gx.globalCompositeOperation = 'source-over';
   gx.fillStyle = `rgba(0,0,0,${(1 - P('grano.estela')).toFixed(3)})`; gx.fillRect(0, 0, W, H);
   const n = Math.round(P('grano.densidad')), sz = Math.max(4, P('grano.tamaño')*Math.min(W, H));
@@ -872,6 +894,7 @@ function compose(){
     if (mir === 'horizontal' || mir === 'cuatro'){ octx.save(); octx.translate(W,0); octx.scale(-1,1); octx.drawImage(tmp, 0,0,W/2,H, 0,0,W/2,H); octx.restore(); }
     if (mir === 'vertical' || mir === 'cuatro'){ tctx.drawImage(out, 0, 0); octx.save(); octx.translate(0,H); octx.scale(1,-1); octx.drawImage(tmp, 0,0,W,H/2, 0,0,W,H/2); octx.restore(); }
   }
+  grainPass();   // granulador / freeze: solo la imagen
   drawCode(octx, performance.now());
   glitchPass();
   if (flashE > 0.02){ octx.fillStyle = `rgba(255,255,255,${Math.min(0.8, flashE*0.7)})`; octx.fillRect(0,0,W,H); }
@@ -881,7 +904,6 @@ function compose(){
   const mc = P('mezcla.color');
   if (mc < 0.99){ octx.globalCompositeOperation = 'saturation'; octx.fillStyle = `rgba(128,128,128,${(1 - mc).toFixed(3)})`; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
   if (E('mezcla.invertir') === 'sí' || (act === 'invertir' && ve > 0.5)){ octx.globalCompositeOperation = 'difference'; octx.fillStyle = '#fff'; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
-  grainPass();
 }
 
 /* =========================================================
@@ -895,7 +917,7 @@ const PANEL_CSS = `
   #panel{padding:10px 12px 40px}
   h2{font-size:11px;letter-spacing:.12em;color:#8a8;margin:16px 0 6px;text-transform:uppercase;border-bottom:1px solid #2a2a2a;padding-bottom:4px}
   h3{font-size:11px;color:#9b9;margin:10px 0 4px;font-weight:600}
-  .row{display:grid;grid-template-columns:120px 1fr 58px 52px;gap:6px;align-items:center;margin:3px 0}
+  .row{display:grid;grid-template-columns:112px 1fr 54px 46px 54px;gap:5px;align-items:center;margin:3px 0}
   .row label{color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .row .v{font:11px Menlo,monospace;color:#7f7;text-align:right}
   .row .v.mod{color:#fc6}
@@ -932,12 +954,12 @@ function openPanel(){
     if (!o.shadowRoot) o.attachShadow({mode:'open'});
     o.style.display = o.style.display === 'block' ? 'none' : 'block';
     o.shadowRoot.innerHTML = `<style>${PANEL_CSS.replace(/body\{/,':host{display:block;')}
-      ${IS_TOUCH ? '.row{grid-template-columns:104px 1fr 50px 48px;margin:9px 0} input[type=range]{height:28px} button,select{font-size:13px;padding:7px 8px}' : ''}</style><div id="panel"></div>`;
+      ${IS_TOUCH ? '.row{grid-template-columns:96px 1fr 46px 46px 56px;margin:9px 0} input[type=range]{height:28px} button,select{font-size:13px;padding:7px 8px}' : ''}</style><div id="panel"></div>`;
     buildPanel(o.shadowRoot);
   }
 }
 function buildPanel(doc){
-  PD = doc; PE = { rows:{}, learn:{}, lfo:[] };
+  PD = doc; PE = { rows:{}, learn:{}, keys:{}, lfo:[] };
   const D = doc.ownerDocument || doc, root = doc.getElementById('panel');
   const el = (tag, props={}, parent=root, html) => { const e = D.createElement(tag); Object.assign(e, props); if (html) e.innerHTML = html; parent.appendChild(e); return e; };
   if (D !== document) D.addEventListener('keydown', e => { if (e.target.tagName !== 'SELECT') handleKey(e); });
@@ -978,6 +1000,7 @@ function buildPanel(doc){
   rs.onclick = () => { for (const k of ORDER) PARAMS[k].base = PARAMS[k].def; saveSoon(); buildPanel(PD); };
   el('div', {className:'hint'}, root,
     '<b>MIDI learn:</b> aprieta el botón <b>MIDI</b> de un parámetro y mueve una perilla que mande CC. Doble clic en el botón borra la asignación.<br>' +
+    '<b>Teclas:</b> aprieta <b>TECLA</b> y luego una tecla del computador: esa tecla activa y desactiva el parámetro (los números van a 0 y vuelven; las opciones avanzan). Esc cancela, doble clic borra. Las teclas asignadas tienen prioridad sobre los atajos.<br>' +
     'El valor en <span style="color:#fc6">amarillo</span> lo está moviendo un LFO o la señal de la voz. Doble clic en un slider lo vuelve a su valor inicial.<br>' +
     '<b>Voz:</b> enciende el detector, aprieta «Aprender voz» mientras suena solo la voz y «Aprender fondo» mientras suenan solo los drones.<br>' +
     'Todo se guarda solo en este navegador. Las memorias 1–4 guardan ajustes completos.');
@@ -997,7 +1020,10 @@ function paramRow(k, el){
   const b = el('button', {className:'learn'}, r);
   b.onclick = () => { learnKey = learnKey === k ? null : k; panelRebuildLearn(); };
   b.ondblclick = () => { for (const c in ccMap) if (ccMap[c] === k) delete ccMap[c]; learnKey = null; saveSoon(); panelRebuildLearn(); };
-  PE.rows[k] = { ctl, v }; PE.learn[k] = b;
+  const kb = el('button', {className:'learn'}, r);
+  kb.onclick = () => { keyLearn = keyLearn === k ? null : k; learnKey = null; panelRebuildLearn(); };
+  kb.ondblclick = () => { for (const c in keyMap) if (keyMap[c].k === k) delete keyMap[c]; keyLearn = null; saveSoon(); panelRebuildLearn(); };
+  PE.rows[k] = { ctl, v }; PE.learn[k] = b; PE.keys[k] = kb;
   panelRebuildLearn();
 }
 function panelAlive(){ try{ return PD && (PD.host || (PD.defaultView && !PD.defaultView.closed)); }catch(e){ return false; } }
@@ -1006,6 +1032,9 @@ function panelRebuildLearn(){
   for (const k in PE.learn){ const cc = Object.keys(ccMap).find(c => ccMap[c] === k), b = PE.learn[k];
     b.textContent = learnKey === k ? 'mueve…' : cc ? 'CC' + cc.split(':')[1] : 'MIDI';
     b.className = 'learn' + (learnKey === k ? ' learning' : cc ? ' on' : ''); }
+  for (const k in PE.keys){ const c = Object.keys(keyMap).find(c => keyMap[c].k === k), b = PE.keys[k];
+    b.textContent = keyLearn === k ? 'pulsa…' : c ? '⌨ ' + keyMap[c].label : 'TECLA';
+    b.className = 'learn' + (keyLearn === k ? ' learning' : c ? ' on' : ''); }
 }
 function panelRebuildDevices(){
   if (!panelAlive() || !PE.dev) return;
@@ -1045,14 +1074,14 @@ const bar10 = v => '█'.repeat(Math.round(clamp(v,0,1)*10)).padEnd(10, '·');
 $('hud').style.display = 'none';
 function statusLines(now){
   return [
-    `v13 · ${midiStatus} · canal ${E('midi.canal')} · entradas: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
+    `v15 · ${midiStatus} · canal ${E('midi.canal')} · entradas: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
     `clock ${extClock(now) ? 'EXTERNO' : 'interno'}  ${bpm.toFixed(1)} bpm ${transportKnown ? (running?'▶':'■') : ''}  compás ${bar4+1}.${(Math.floor(beatPos)%4)+1}`,
     `a: ${E('a.escena')}   b: ${E('b.escena')}   ${E('mezcla.modo')} ${P('mezcla.fader').toFixed(2)}`,
     `${audioStatus}${audio.on ? ' — ' + audio.name : ''}`,
     audio.on ? `nivel ${(audio.db||-99).toFixed(0)} dB  puerta ${P('audio.puerta')}  actividad ${bar10(ACT)}` : `actividad ${bar10(ACT)}`,
     `grave ${bar10(feat().low)} medio ${bar10(feat().mid)} agudo ${bar10(feat().high)}`,
-    `ánimo: energía ${bar10(MOOD.s ? MOOD.s[0]*1.6 : 0)} brillo ${bar10(MOOD.s ? MOOD.s[1] : 0)} pulso ${Math.round(MOOD.rate)}/min · sección ${MOOD.sec} · cambio ${bar10(MOOD.dist/Math.max(0.05, 0.45 - P('auto.sensibilidad')*0.33))}`,
-    `grano: ${P('grano.mezcla') > 0.01 ? (E('grano.congelar') === 'sí' ? 'CONGELADO  avance ' + P('grano.avance').toFixed(2) + ' c/s' : 'grabando') + '  mezcla ' + P('grano.mezcla').toFixed(2) : 'apagado'}`,
+    `ánimo: energía ${bar10(MOOD.s ? MOOD.s[0]*1.6 : 0)} brillo ${bar10(MOOD.s ? MOOD.s[1] : 0)} pulso ${Math.round(MOOD.rate)}/min · sección ${MOOD.sec} · cambio ${bar10(MOOD.over/(P('auto.duración')*1000))}`,
+    `grano: ${(P('grano.mezcla') > 0.01 || (GR.auto && E('grano.congelar') === 'sí')) ? (E('grano.congelar') === 'sí' ? 'CONGELADO  avance ' + P('grano.avance').toFixed(2) + ' c/s' : 'grabando') + '  mezcla ' + P('grano.mezcla').toFixed(2) : 'apagado'}`,
     `voz: ${E('voz.detectar') === 'sí' ? (VOZ.on ? 'DETECTADA' : 'escuchando') + '  p=' + VOZ.p.toFixed(2) + ' ' + bar10(VOZ.p) : 'apagado (V)'}`,
     `P panel · X código · D estado · V voz · G congelar`
   ];
@@ -1070,20 +1099,37 @@ tbBtn('B ◀', () => stepScene('b', -1)); tbBtn('B ▶', () => stepScene('b', 1)
 tbBtn('Voz', () => handleKey({key:'v', code:'KeyV', preventDefault(){}}));
 tbBtn('Código', () => handleKey({key:'x', code:'KeyX', preventDefault(){}}));
 tbBtn('Gong', () => fire('kick', 36, 0.9));
-tbBtn('Freeze', () => handleKey({key:'g', code:'KeyG', preventDefault(){}}));
+tbBtn('Freeze', () => toggleFreeze());
 tbBtn('Info', () => handleKey({key:'d', code:'KeyD', preventDefault(){}}));
 out.addEventListener('pointerdown', () => { if ($('start').style.display === 'none') showToolbar(); });
 
 /* ---------- teclado ---------- */
+let keyLearn = null;
+function toggleParam(k){
+  if (k === 'grano.congelar') return toggleFreeze();
+  const p = PARAMS[k]; if (!p) return;
+  if (p.t === 'e') p.base = (p.base + 1) % p.opts.length;
+  else if (P(k) - p.min > (p.max - p.min)*0.02){ p.prev = p.base; p.base = p.min; }
+  else p.base = (p.prev !== undefined && p.prev - p.min > (p.max - p.min)*0.02) ? p.prev : p.max;
+  saveSoon(); clog(`${k} = ${p.t === 'e' ? '"' + p.opts[p.base] + '"' : P(k).toFixed(2)}`);
+}
 function handleKey(e){
   const k = (e.key || '').toLowerCase(), code = e.code || '';
+  if (keyLearn && e.isTrusted){
+    if (k !== 'escape'){ for (const c in keyMap) if (keyMap[c].k === keyLearn) delete keyMap[c];
+      const label = e.key === ' ' ? 'espacio' : (e.key.length === 1 ? e.key.toUpperCase() : e.key);
+      keyMap[code] = { k:keyLearn, label }; clog(`tecla "${label}" → ${keyLearn}`); saveSoon(); }
+    keyLearn = null; panelRebuildLearn(); e.preventDefault && e.preventDefault(); return;
+  }
+  if (e.isTrusted && keyMap[code]){ if (!e.repeat) toggleParam(keyMap[code].k); e.preventDefault && e.preventDefault(); return; }
+  if (e.repeat) return;
   const dm = code.match(/^Digit(\d)$/);
   if (dm){ const i = (+dm[1] + 9) % 10, id = e.shiftKey ? 'b' : 'a'; PARAMS[id + '.escena'].base = i; saveSoon(); return; }
   if (k === 'p') openPanel();
   else if (k === 'x'){ const p = PARAMS['código.mostrar']; p.base = 1 - p.base; saveSoon(); }
   else if (k === 'v'){ const p = PARAMS['voz.detectar']; p.base = 1 - p.base; saveSoon(); clog(`voz.detectar = "${E('voz.detectar')}"`); }
   else if (k === 'a') nextAudioInput();
-  else if (k === 'g'){ const p = PARAMS['grano.congelar']; p.base = 1 - p.base; saveSoon(); clog(`grano.congelar = "${E('grano.congelar')}"`); }
+  else if (k === 'g') toggleFreeze();
   else if (k === 'd'){ const p = PARAMS['código.estado']; p.base = 1 - p.base; saveSoon(); }
   else if (k === 'f'){ const d = document; d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen().catch(()=>{}); }
   else if (k === 'r'){ SCALE = SCALE === 0.75 ? 0.5 : SCALE === 0.5 ? 1 : 0.75; resize(); }
