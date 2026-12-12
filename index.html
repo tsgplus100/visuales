@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Visuales">
 <meta name="theme-color" content="#000000">
 <title>Visuales Live</title>
-<meta name="claude:search" content="Mezclador de visuales en vivo para proyectar: dos capas A y B con escenas generativas de la familia Niebla (nubes, aurora, humo, respira, bruma) y Cortes (barras, lluvia, persiana, escaneo, reja), modos de fusión, crossfader, espejo, glitch y cuatro LFO asignables a cualquier parámetro. Reacciona al audio de entrada y al MIDI. El panel de control es texto monoespaciado tipo código a la izquierda de la imagen. Herramienta de VJ, video synth.">
+<meta name="claude:search" content="Mezclador de visuales en vivo para proyectar, con detector de voz y código matemático corriendo: dos capas A y B con escenas generativas de la familia Niebla (nubes, aurora, humo, respira, bruma) y Cortes (barras, lluvia, persiana, escaneo, reja), modos de fusión, crossfader, espejo, glitch y cuatro LFO asignables a cualquier parámetro. Reacciona al audio de entrada y al MIDI. El panel de control es texto monoespaciado tipo código a la izquierda de la imagen. Herramienta de VJ, video synth.">
 <style>
 /* VOICE  instrumento de escenario: la imagen manda, el control se lee como código vivo
    IDEA   un editor de código abierto encima de la proyección, como un live coder
@@ -32,7 +32,15 @@ canvas{display:block;width:100vw;height:100vh}
 .m{color:#ffcf6b}
 .l{color:#ff9a5a}
 .slot{color:#fff;padding:0 3px}
-#lg{white-space:pre;color:#6f9c78;padding:4px 6px 0;opacity:.85}
+#code{position:fixed;right:0;bottom:0;width:min(640px,58vw);box-sizing:border-box;z-index:2;pointer-events:none;white-space:pre;overflow:hidden;
+      padding:60px max(14px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) 64px;
+      font:var(--cfs,11px)/1.55 Menlo,"SF Mono",ui-monospace,monospace;color:#cfe9cf;
+      background:linear-gradient(to top,rgba(0,0,0,var(--cbg,.6)) 45%,rgba(0,0,0,0));
+      -webkit-mask-image:linear-gradient(to right,transparent,#000 56px);mask-image:linear-gradient(to right,transparent,#000 56px)}
+#code.off{display:none}
+#code .hd{color:#6f9c78}
+#code .vz{color:var(--vz,#ff7adf)}
+.lk{color:#fff;padding:0 3px}
 #tg{position:fixed;right:0;top:0;width:76px;height:76px;z-index:4}
 #start{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:#000;cursor:pointer;
        font:14px/1.8 Menlo,"SF Mono",ui-monospace,monospace;color:#cfe9cf;white-space:pre;padding:20px;box-sizing:border-box}
@@ -42,9 +50,10 @@ canvas{display:block;width:100vw;height:100vh}
 <body>
 <canvas id="c"></canvas>
 <div id="pn"></div>
+<div id="code"></div>
 <div id="tg" aria-label="Mostrar u ocultar panel"></div>
-<div id="start"><div>// visuales.live  v4
-// dos capas · niebla + cortes · 4 lfo
+<div id="start"><div>// visuales.live  v5
+// dos capas · niebla + cortes · 4 lfo · detector de voz
 
 <b>&gt; toca para empezar_</b>
 
@@ -104,9 +113,25 @@ defN('mezcla.destello', 0, 1, 0.01, 0.25);
 defE('mezcla.invertir', ['no','sí'], 'no');
 defN('audio.ganancia', 0.1, 8, 0.01, 1);
 defN('audio.puerta', -90, -30, 1, -70);
-defN('audio.umbral_graves', 0.05, 0.9, 0.01, 0.28);
-defN('audio.umbral_agudos', 0.05, 0.9, 0.01, 0.30);
+defN('audio.umbral_graves', 0.05, 0.9, 0.01, 0.4);
+defN('audio.umbral_agudos', 0.05, 0.9, 0.01, 0.35);
 defE('audio.golpes', ['sí','no'], 'sí');
+defN('audio.subida', 20, 1500, 10, 250);
+defN('audio.caída', 200, 6000, 50, 2500);
+defE('voz.detectar', ['no','sí'], 'no');
+defN('voz.umbral', 0.2, 0.95, 0.01, 0.6);
+defN('voz.caída', 100, 4000, 50, 900);
+defN('voz.color', 0, 360, 1, 300);
+defN('voz.fuerza', 0, 1, 0.01, 0.55);
+defE('voz.acción', ['ninguna','fader a B','glitch','espejo','invertir','destello'], 'fader a B');
+defE('voz.destino', ['ninguno'], 'ninguno');
+defN('voz.prof', -1, 1, 0.01, 0.5);
+defE('código.mostrar', ['sí','no'], 'sí');
+defE('código.secuencia', ['ciclo','fermi-pasta-ulam','ulam','recamán','regla 30','collatz'], 'ciclo');
+defN('código.ritmo', 0.1, 4, 0.05, 0.5);
+defN('código.líneas', 4, 30, 1, 14);
+defN('código.tamaño', 9, 18, 1, 11);
+defN('código.fondo', 0, 1, 0.01, 0.6);
 const SHAPES = ['seno','triángulo','sierra','cuadrada','azar','azar suave'];
 const DIVS = [ {b:0.25,l:'1/16'},{b:0.5,l:'1/8'},{b:1,l:'1 tiempo'},{b:2,l:'2 tiempos'},{b:4,l:'1 compás'},
                {b:8,l:'2 compases'},{b:16,l:'4 compases'},{b:32,l:'8 compases'},{b:64,l:'16 compases'} ];
@@ -125,7 +150,8 @@ for (let i=1;i<=LFO_N;i++){
 defN('panel.tamaño', 9, 18, 1, 12);
 defN('panel.fondo', 0, 1, 0.01, 0.55);
 // destinos posibles de los LFO: todo lo numérico salvo los propios LFO y el panel
-const DESTS = ['ninguno'].concat(ORDER.filter(k => PARAMS[k].t==='n' && !k.startsWith('lfo') && !k.startsWith('panel')));
+const DESTS = ['ninguno'].concat(ORDER.filter(k => PARAMS[k].t==='n' && !/^(lfo|panel|voz|código|audio)/.test(k)));
+{ const p = PARAMS['voz.destino']; p.opts = DESTS; p.base = p.def = Math.max(0, DESTS.indexOf('b.densidad')); }
 for (let i=1;i<=LFO_N;i++){ const p = PARAMS[`lfo${i}.destino`]; p.opts = DESTS; p.base = p.def = Math.max(0, DESTS.indexOf(LFO_DEF[i-1][0])); }
 
 /* ---------- guardar / cargar ---------- */
@@ -150,7 +176,9 @@ restore(store.get('vl4_state'));
 
 /* ---------- registro tipo consola ---------- */
 const LOG = []; let lastLogT = 0;
-function clog(s, evt){ const now = performance.now(); if (evt && now - lastLogT < 90) return; lastLogT = now; LOG.push(s); if (LOG.length > 7) LOG.shift(); }
+const CODE = { lines:[], seq:'', n:0, acc:0 };
+function cpush(text, cls){ CODE.lines.push({ text, cls:cls||'', t:performance.now() }); if (CODE.lines.length > 60) CODE.lines.shift(); }
+function clog(s, evt){ const now = performance.now(); if (evt && now - lastLogT < 90) return; lastLogT = now; LOG.push(s); if (LOG.length > 7) LOG.shift(); cpush('> ' + s, 'ev'); }
 
 /* =========================================================
    LFO
@@ -306,8 +334,10 @@ function updateAudio(dt, now){
   const db = 20*Math.log10(raw[3] + 1e-12), gate = clamp((db - P('audio.puerta'))/12, 0, 1);
   const dec = Math.pow(0.5, dt/12000), n = [];
   for (let k=0;k<4;k++){ audio.max[k] = Math.max(raw[k], audio.max[k]*dec, 1e-6); n[k] = Math.min(1, raw[k]/audio.max[k])*gate; }
-  audio.low = smooth(audio.low, n[0], dt, 80, 700); audio.mid = smooth(audio.mid, n[1], dt, 80, 700);
-  audio.high = smooth(audio.high, n[2], dt, 48, 420); audio.level = smooth(audio.level, n[3], dt, 80, 700);
+  const AT = P('audio.subida'), RL = P('audio.caída');
+  audio.low = smooth(audio.low, n[0], dt, AT, RL); audio.mid = smooth(audio.mid, n[1], dt, AT, RL);
+  audio.high = smooth(audio.high, n[2], dt, AT*0.5, RL*0.5); audio.level = smooth(audio.level, n[3], dt, AT, RL);
+  updateVoice(dt, now, db);
   const hz = tot > 0 ? (wsum/tot)*audio.ctx.sampleRate/audio.an.fftSize : 400;
   const c = clamp((Math.log2(hz) - Math.log2(200))/(Math.log2(8000) - Math.log2(200)), 0, 1);
   audio.cent = smooth(audio.cent, gate > 0.1 ? c : audio.cent, dt, 1500, 1500);
@@ -317,6 +347,69 @@ function updateAudio(dt, now){
     if (n[2] - audio.highSlow > P('audio.umbral_agudos') && now - audio.lastHighOn > 90){ audio.lastHighOn = now; fire('hat', 42, Math.min(1, n[2])); }
   }
 }
+/* =========================================================
+   DETECTOR DE VOZ
+   rasgos del espectro: cuánto pesa la banda de la voz (250–3500 Hz), graves, agudos,
+   centro de esa banda, qué tan "plano" es y cuánto se modula en el tiempo (sílabas / granos)
+   ========================================================= */
+const VOZ = { p:0, env:0, on:false, lastOn:0, hist:[], feat:null, model:store.get('vl4_voz') || {}, learn:null, flash:0 };
+function bandSum(f0, f1){ const hz = audio.ctx.sampleRate/audio.an.fftSize, L = audio.lin;
+  const a = Math.max(1, Math.floor(f0/hz)), b = Math.min(L.length-1, Math.ceil(f1/hz)); let s = 0; for (let i=a;i<=b;i++) s += L[i]; return s; }
+function voiceFeatures(){
+  const hz = audio.ctx.sampleRate/audio.an.fftSize, L = audio.lin;
+  const eT = bandSum(40, 12000) + 1e-12, eV = bandSum(250, 3500);
+  const a = Math.floor(250/hz), b = Math.ceil(3500/hz); let lg = 0, ar = 0, ws = 0, cn = 0;
+  for (let i=a;i<=b;i++){ lg += Math.log(L[i] + 1e-12); ar += L[i]; ws += L[i]*i; cn++; }
+  const flat = Math.exp(lg/cn)/(ar/cn + 1e-12);
+  const cen = clamp((Math.log2((ws/(ar+1e-12))*hz) - Math.log2(250))/(Math.log2(3500) - Math.log2(250)), 0, 1);
+  VOZ.hist.push(Math.log10(eV + 1e-12)); if (VOZ.hist.length > 40) VOZ.hist.shift();
+  const m = VOZ.hist.reduce((x,y)=>x+y,0)/VOZ.hist.length;
+  const am = Math.sqrt(VOZ.hist.reduce((x,y)=>x+(y-m)*(y-m),0)/VOZ.hist.length);
+  return [eV/eT, bandSum(3500,12000)/eT, bandSum(40,250)/eT, cen, flat, am];
+}
+const sigm = x => 1/(1 + Math.exp(-x));
+function zdist(x, g){ let d = 0; for (let i=0;i<x.length;i++){ const z = (x[i] - g.mu[i])/g.sd[i]; d += z*z; } return d/x.length; }
+function startLearn(which){ VOZ.learn = { which, t0:performance.now(), xs:[] }; clog(`voz.aprender("${which}")  // 3 s`); }
+function updateVoice(dt, now, db){
+  const need = E('voz.detectar') === 'sí' || VOZ.learn;
+  if (!need){ VOZ.p = 0; VOZ.env *= Math.pow(0.5, dt/200); return; }
+  const x = voiceFeatures(); VOZ.feat = x;
+  const silent = db < P('audio.puerta');
+  if (VOZ.learn){
+    if (!silent) VOZ.learn.xs.push(x);
+    if (now - VOZ.learn.t0 > 3000){
+      const xs = VOZ.learn.xs, w = VOZ.learn.which; VOZ.learn = null;
+      if (xs.length < 20){ clog(`voz.aprender("${w}") falló: no llegó sonido`); }
+      else { const k = x.length, mu = Array(k).fill(0), sd = Array(k).fill(0);
+        for (const v of xs) for (let i=0;i<k;i++) mu[i] += v[i]/xs.length;
+        for (const v of xs) for (let i=0;i<k;i++) sd[i] += (v[i]-mu[i])**2/xs.length;
+        for (let i=0;i<k;i++) sd[i] = Math.max(Math.sqrt(sd[i]), [0.03,0.02,0.03,0.04,0.03,0.02][i]);
+        VOZ.model[w] = { mu, sd }; store.set('vl4_voz', VOZ.model); clog(`voz.modelo.${w} = ok (${xs.length} cuadros)`); }
+    }
+  }
+  if (E('voz.detectar') !== 'sí'){ VOZ.p = 0; return; }
+  let p;
+  if (silent) p = 0;
+  else if (VOZ.model.voz && VOZ.model.fondo) p = sigm((zdist(x, VOZ.model.fondo) - zdist(x, VOZ.model.voz))*0.9);
+  else if (VOZ.model.voz) p = sigm((2.5 - zdist(x, VOZ.model.voz))*1.4);
+  else p = sigm((x[0] - 0.4)*10)*sigm((x[5] - 0.12)*20)*(0.5 + 0.5*sigm((0.5 - x[4])*8));
+  VOZ.p = smooth(VOZ.p, p, dt, 90, 350);
+  const th = P('voz.umbral');
+  if (!VOZ.on && VOZ.p > th && now - VOZ.lastOn > 400){
+    VOZ.on = true; VOZ.lastOn = now; VOZ.flash = 1;
+    cpush(`voz.detectada()  p=${VOZ.p.toFixed(2)}  → "${E('voz.acción')}"`, 'vz');
+    for (const L of LAYERS) L.sc && L.sc.note && L.sc.note(L, 'voz', 0, VOZ.p);
+  } else if (VOZ.on && VOZ.p < th - 0.12){ VOZ.on = false; VOZ.lastOff = now; }
+  VOZ.env = VOZ.on ? Math.max(VOZ.env, VOZ.p) : VOZ.env*Math.pow(0.5, dt/P('voz.caída'));
+}
+function applyVoiceMods(){
+  const e = VOZ.env; if (e < 0.001) return;
+  const act = E('voz.acción');
+  if (act === 'fader a B'){ const f = PARAMS['mezcla.fader']; f.mod += (1 - clamp(f.base + f.mod, 0, 1))*e; }
+  const t = PARAMS[E('voz.destino')];
+  if (t && t.t === 'n') t.mod += e*P('voz.prof')*(t.max - t.min)*0.5;
+}
+
 function feat(){
   if (audio.on) return { low:audio.low, mid:audio.mid, high:audio.high, level:audio.level, cent:audio.cent };
   return { low:kickE, mid:melE*0.6 + 0.25, high:hatE, level:0.35 + melE*0.4 + kickE*0.3, cent:0.4 };
@@ -325,7 +418,7 @@ function feat(){
 /* ---------- eventos (golpes de audio, notas MIDI o pulso interno) ---------- */
 let kickE = 0, snareE = 0, hatE = 0, melE = 0, beatE = 0, flashE = 0;
 function fire(r, n, v, quiet){
-  if (r==='kick'){ kickE = Math.max(kickE, v); flashE = Math.max(flashE, v*P('mezcla.destello')); }
+  if (r==='kick'){ kickE = Math.max(kickE, v); flashE = Math.max(flashE, v*P('mezcla.destello')); fpuKick(v); }
   if (r==='snare') snareE = Math.max(snareE, v);
   if (r==='hat') hatE = Math.max(hatE, v);
   if (r==='mel') melE = Math.max(melE, v);
@@ -571,17 +664,21 @@ function compose(){
   else { octx.globalAlpha = Math.min(1, 2*(1-x)); octx.drawImage(LAYERS[0].cv, 0, 0);
          octx.globalCompositeOperation = MODES[mode]; octx.globalAlpha = Math.min(1, 2*x); octx.drawImage(LAYERS[1].cv, 0, 0); }
   octx.globalAlpha = 1; octx.globalCompositeOperation = 'source-over';
-  const mir = E('mezcla.espejo');
+  const act = E('voz.acción'), ve = VOZ.env;
+  let mir = E('mezcla.espejo'); if (act === 'espejo' && ve > 0.5) mir = 'cuatro';
   if (mir !== 'no'){
     tctx.globalCompositeOperation = 'copy'; tctx.drawImage(out, 0, 0);
     if (mir === 'horizontal' || mir === 'cuatro'){ octx.save(); octx.translate(W,0); octx.scale(-1,1); octx.drawImage(tmp, 0,0,W/2,H, 0,0,W/2,H); octx.restore(); }
     if (mir === 'vertical' || mir === 'cuatro'){ tctx.drawImage(out, 0, 0); octx.save(); octx.translate(0,H); octx.scale(1,-1); octx.drawImage(tmp, 0,0,W,H/2, 0,0,W,H/2); octx.restore(); }
   }
-  const g = P('mezcla.glitch') + snareE*0.6;
+  const g = P('mezcla.glitch') + snareE*0.6 + (act === 'glitch' ? ve*0.7 : 0);
   if (g > 0.03){ const n = 1 + Math.floor(g*6);
     for (let i=0;i<n;i++){ const y = rnd(H), h = 2 + rnd(H*0.08)*g, dx = (Math.random()-0.5)*W*0.3*g; octx.drawImage(out, 0, y, W, h, dx, y, W, h); } }
   if (flashE > 0.02){ octx.fillStyle = `rgba(255,255,255,${Math.min(0.8, flashE*0.7)})`; octx.fillRect(0,0,W,H); }
-  if (E('mezcla.invertir') === 'sí'){ octx.globalCompositeOperation = 'difference'; octx.fillStyle = '#fff'; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
+  const vh = P('voz.color');
+  if (ve > 0.01 && P('voz.fuerza') > 0){ octx.globalCompositeOperation = 'color'; octx.fillStyle = `hsla(${vh},85%,55%,${Math.min(1, ve*P('voz.fuerza'))})`; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
+  if (act === 'destello' && VOZ.flash > 0.02){ octx.globalCompositeOperation = 'lighter'; octx.fillStyle = `hsla(${vh},90%,60%,${VOZ.flash*0.6})`; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
+  if (E('mezcla.invertir') === 'sí' || (act === 'invertir' && ve > 0.5)){ octx.globalCompositeOperation = 'difference'; octx.fillStyle = '#fff'; octx.fillRect(0,0,W,H); octx.globalCompositeOperation = 'source-over'; }
 }
 
 /* =========================================================
@@ -593,12 +690,14 @@ const SECTIONS = [
   { id:'b', title:'capa_b', keys:ORDER.filter(k => k.startsWith('b.')) },
   { id:'mezcla', title:'mezcla', keys:ORDER.filter(k => k.startsWith('mezcla.')) },
   { id:'lfo', title:'lfo', keys:[] },
+  { id:'voz', title:'voz', keys:['@vozst','voz.detectar','@vozlearn'].concat(ORDER.filter(k => k.startsWith('voz.') && k !== 'voz.detectar')) },
   { id:'audio', title:'audio', keys:ORDER.filter(k => k.startsWith('audio.')) },
+  { id:'código', title:'código', keys:ORDER.filter(k => k.startsWith('código.')) },
   { id:'panel', title:'panel', keys:ORDER.filter(k => k.startsWith('panel.')) }
 ];
 for (let i=1;i<=LFO_N;i++) SECTIONS[3].keys.push(`@lfo${i}`, `lfo${i}.destino`, `lfo${i}.forma`, `lfo${i}.sync`, `lfo${i}.vel`, `lfo${i}.div`, `lfo${i}.prof`);
-SECTIONS[4].keys.unshift('@entrada'); SECTIONS[4].keys.push('@diag');
-SECTIONS[5].keys.push('@mem');
+SECTIONS[5].keys.unshift('@entrada'); SECTIONS[5].keys.push('@diag');
+SECTIONS[7].keys.push('@mem');
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const short = k => k.slice(k.indexOf('.') + 1);
 function render(){
@@ -609,6 +708,8 @@ function render(){
     if (!open) continue;
     for (const k of s.keys){
       if (k === '@entrada') h += `<div class="r" data-k="@entrada">  entrada      = <span class="v" id="v-entrada"></span></div>`;
+      else if (k === '@vozst') h += `<div class="r c" data-k="@vozst">  // <span id="v-vozst"></span></div>`;
+      else if (k === '@vozlearn') h += `<div class="r" data-k="@vozlearn">  aprender     = <span class="lk" data-learn="voz">[voz]</span><span class="lk" data-learn="fondo">[fondo]</span><span class="lk" data-learn="borrar">[borrar]</span> <span class="c" id="v-vozlearn"></span></div>`;
       else if (k === '@diag') h += `<div class="r c" data-k="@diag">  // <span id="v-diag"></span></div>`;
       else if (k === '@mem') h += `<div class="r" data-k="@mem">  memoria      = ${[1,2,3,4].map(n => `<span class="slot" data-slot="${n}">[${n}]</span>`).join('')}  <span class="c">// toca: carga · mantén: guarda</span></div>`;
       else if (k.startsWith('@lfo')) h += `<div class="r c" data-k="${k}">  // ${k.slice(1)} <span id="v-${k.slice(1)}"></span></div>`;
@@ -617,7 +718,6 @@ function render(){
     }
     h += '<div class="r h">}</div>';
   }
-  h += '<div id="lg"></div>';
   pn.innerHTML = h;
   updatePanel();
 }
@@ -639,9 +739,9 @@ function updatePanel(){
   pn.style.setProperty('--fs', P('panel.tamaño') + 'px'); pn.style.setProperty('--bg', P('panel.fondo'));
   const now = performance.now(), F = feat();
   const set = (id, html) => { const e = $(id); if (e && e._h !== html){ e.innerHTML = html; e._h = html; } };
-  set('s1', `// visuales.live v4 · ${bpm.toFixed(1)} bpm · ${extClock(now) ? 'midi' : 'int'} · ${bar4+1}.${(Math.floor(beatPos)%4)+1} · ${Math.round(fps)}fps`);
+  set('s1', `// visuales.live v5 · ${bpm.toFixed(1)} bpm · ${extClock(now) ? 'midi' : 'int'} · ${bar4+1}.${(Math.floor(beatPos)%4)+1} · ${Math.round(fps)}fps`);
   set('s2', `// ${esc(audio.on ? audioStatus : audioStatus)} · ${esc(midiStatus)}${ports.length ? ' (' + esc(ports.join(', ')) + ')' : ''}`);
-  set('s3', `// g ${bar(F.low,6)} m ${bar(F.mid,6)} a ${bar(F.high,6)}`);
+  set('s3', `// g ${bar(F.low,6)} m ${bar(F.mid,6)} a ${bar(F.high,6)}${E('voz.detectar') === 'sí' ? ` · voz <span class="vz" style="color:hsl(${P('voz.color')},85%,70%)">${bar(VOZ.p,6)}${VOZ.on ? ' VOZ' : ''}</span>` : ''}`);
   set('sum-a', ` <span class="c">// ${esc(E('a.escena'))}</span>`);
   set('sum-b', ` <span class="c">// ${esc(E('b.escena'))}</span>`);
   set('sum-mezcla', ` <span class="c">// ${esc(E('mezcla.modo'))} ${P('mezcla.fader').toFixed(2)}</span>`);
@@ -653,7 +753,11 @@ function updatePanel(){
     set('v-lfo'+i, `≈ ${(v>=0?'+':'')+v.toFixed(2)} ${bar(v*0.5+0.5,10)} → ${esc(d)}`); }
   set('v-entrada', `"${esc(audio.on ? audio.name : 'toca para elegir')}"`);
   set('v-diag', esc(audioDiag()));
-  const lg = $('lg'); if (lg){ const t = LOG.map(s => '> ' + s).join('\n'); if (lg.textContent !== t) lg.textContent = t; }
+  set('sum-voz', ` <span class="c">// ${E('voz.detectar') === 'sí' ? (VOZ.on ? 'VOZ' : 'escuchando') : 'apagado'}</span>`);
+  set('sum-código', ` <span class="c">// ${esc(CODE.seq)}</span>`);
+  set('v-vozst', `p ≈ ${VOZ.p.toFixed(2)} ${bar(VOZ.p,10)} ${VOZ.on ? '<span style="color:hsl(' + P('voz.color') + ',85%,70%)">VOZ</span>' : ''}  señal ${bar(VOZ.env,6)}`);
+  const md = VOZ.model;
+  set('v-vozlearn', VOZ.learn ? `// aprendiendo ${VOZ.learn.which}… ${((performance.now() - VOZ.learn.t0)/1000).toFixed(1)}s` : `// voz ${md.voz ? 'ok' : '—'} · fondo ${md.fondo ? 'ok' : '—'}`);
 }
 setInterval(updatePanel, 100);
 function setPanel(on){ UI.panel = on; pn.classList.toggle('off', !on); if (on) render(); saveSoon(); }
@@ -665,8 +769,8 @@ function setSel(k){ UI.sel = k; for (const e of pn.querySelectorAll('.r.sel')) e
   const e = pn.querySelector(`[data-k="${CSS.escape(k)}"]`); if (e) e.classList.add('sel'); }
 pn.addEventListener('pointerdown', e => {
   const row = e.target.closest('.r'); if (!row) return;
-  const k = row.dataset.k, slot = e.target.closest('[data-slot]');
-  ptr = { row, k, sec:row.dataset.sec, slot: slot ? +slot.dataset.slot : 0, x0:e.clientX, y0:e.clientY, moved:false, long:false, id:e.pointerId };
+  const k = row.dataset.k, slot = e.target.closest('[data-slot]'), lrn = e.target.closest('[data-learn]');
+  ptr = { row, k, sec:row.dataset.sec, lrn: lrn ? lrn.dataset.learn : '', slot: slot ? +slot.dataset.slot : 0, x0:e.clientX, y0:e.clientY, moved:false, long:false, id:e.pointerId };
   if (k && PARAMS[k]){ ptr.v0 = PARAMS[k].base; setSel(k); }
   ptr.timer = setTimeout(() => { if (!ptr || ptr.moved) return; ptr.long = true;
     if (ptr.slot){ store.set('vl4_slot' + ptr.slot, snapshot()); clog(`memoria.guardar(${ptr.slot})`); }
@@ -689,6 +793,9 @@ function endPtr(e, cancel){
   if (p.sec){ UI.open = UI.open === p.sec ? null : p.sec; render(); saveSoon(); return; }
   if (p.slot){ const v = store.get('vl4_slot' + p.slot); if (v){ restore(v); render(); saveSoon(); clog(`memoria.cargar(${p.slot})`); } else clog(`memoria ${p.slot} vacía: mantén para guardar`); return; }
   if (p.k === '@entrada'){ nextAudioInput(); return; }
+  if (p.lrn){ if (!audio.on){ clog('voz.aprender: primero activa una entrada de audio'); return; }
+    if (p.lrn === 'borrar'){ VOZ.model = {}; store.set('vl4_voz', VOZ.model); clog('voz.modelo = {}  // vuelve al detector básico'); }
+    else startLearn(p.lrn); return; }
   const q2 = p.k && PARAMS[p.k]; if (!q2) return;
   const now = performance.now();
   if (q2.t === 'e'){ q2.base = (q2.base + 1) % q2.opts.length; saveSoon(); }
@@ -716,8 +823,108 @@ addEventListener('keydown', e => {
   else if (k === 'j') fire('snare', 38, 0.9);
   else if (k === 'k') fire('hat', 42, 0.8);
   else if (k === 'f'){ const d = document; d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen && d.documentElement.requestFullscreen().catch(()=>{}); }
+  else if (k === 'v'){ const p = PARAMS['voz.detectar']; p.base = 1 - p.base; saveSoon(); clog(`voz.detectar = "${E('voz.detectar')}"`); }
+  else if (k === 'c'){ const p = PARAMS['código.mostrar']; p.base = 1 - p.base; saveSoon(); }
   else if (k === 'r'){ SCALE = SCALE === 0.75 ? 0.5 : SCALE === 0.5 ? 1 : 0.75; resize(); }
 });
+
+/* =========================================================
+   CÓDIGO CORRIENDO (abajo a la derecha, con degradé)
+   ========================================================= */
+const SEQ_ORDER = ['fermi-pasta-ulam','ulam','recamán','regla 30','collatz'];
+const HEAD = {
+  'fermi-pasta-ulam': ['// fermi · pasta · ulam · tsingou — maniac i, 1955',
+                       '// ẍⱼ = Δ²xⱼ + α[(xⱼ₊₁−xⱼ)² − (xⱼ−xⱼ₋₁)²]   α = 0.25'],
+  'ulam':     ['// ulam, 1964 — cada término es la menor suma única', '// de dos términos anteriores distintos'],
+  'recamán':  ['// recamán — a(n) = a(n−1) − n si es nuevo y > 0', '//           si no, a(n) = a(n−1) + n'],
+  'regla 30': ['// autómata elemental, regla 30 — von neumann → wolfram', "// s'[x] = l ⊕ (c ∨ r)"],
+  'collatz':  ['// collatz — f(n) = n par ? n/2 : 3n + 1']
+};
+// Fermi–Pasta–Ulam: 32 masas unidas por resortes no lineales; la energía del modo 1 se reparte y vuelve
+const FPU = { N:32, alpha:0.25, dt:0.12, t:0, x:null, v:null, a:null, E0:1 };
+function fpuForce(i){ const x = FPU.x, N = FPU.N, l = i ? x[i-1] : 0, r = i < N-1 ? x[i+1] : 0, c = x[i];
+  return (r - 2*c + l) + FPU.alpha*((r - c)**2 - (c - l)**2); }
+function fpuInit(){ const N = FPU.N; FPU.x = new Float64Array(N); FPU.v = new Float64Array(N); FPU.a = new Float64Array(N); FPU.t = 0;
+  for (let i=0;i<N;i++) FPU.x[i] = Math.sin(Math.PI*(i+1)/(N+1));
+  for (let i=0;i<N;i++) FPU.a[i] = fpuForce(i); FPU.E0 = fpuModes(1)[0] || 1; }
+function fpuStep(n){ const N = FPU.N, dt = FPU.dt, x = FPU.x, v = FPU.v, a = FPU.a;
+  for (let s=0;s<n;s++){ for (let i=0;i<N;i++){ v[i] += a[i]*dt/2; x[i] += v[i]*dt; }
+    for (let i=0;i<N;i++) a[i] = fpuForce(i); for (let i=0;i<N;i++) v[i] += a[i]*dt/2; }
+  FPU.t += n*dt; }
+function fpuModes(K){ const N = FPU.N, out = [], c = Math.sqrt(2/(N+1));
+  for (let k=1;k<=K;k++){ let A = 0, Ad = 0;
+    for (let j=0;j<N;j++){ const s = Math.sin((j+1)*k*Math.PI/(N+1)); A += FPU.x[j]*s; Ad += FPU.v[j]*s; }
+    A *= c; Ad *= c; const w = 2*Math.sin(k*Math.PI/(2*(N+1))); out.push(0.5*(Ad*Ad + w*w*A*A)); }
+  return out; }
+function fpuKick(v){ if (!FPU.x) return; const i = (Math.random()*FPU.N)|0; FPU.v[i] += 0.04*v; }
+const SPK = '▁▂▃▄▅▆▇█';
+const ULAM = { u:[1,2], set:new Set([1,2]) };
+const REC = { a:[0], set:new Set([0]) };
+const CA = { row:null, n:0 };
+let collN = 27;
+function seqLine(name){
+  if (name === 'fermi-pasta-ulam'){
+    if (!FPU.x) fpuInit();
+    fpuStep(300);
+    const sp = Array.from(FPU.x, x => SPK[clamp(Math.round((x + 1.1)/2.2*7), 0, 7)]).join('');
+    const E = fpuModes(4).map(e => (e/FPU.E0*100).toFixed(0).padStart(3) + '%');
+    if (FPU.t > 40000) fpuInit();
+    return `t=${FPU.t.toFixed(0).padStart(6)} ${sp}  E₁${E[0]} E₂${E[1]} E₃${E[2]} E₄${E[3]}`;
+  }
+  if (name === 'ulam'){
+    const u = ULAM.u; let c = u[u.length-1] + 1;
+    for (;;c++){ let cnt = 0, rep = null;
+      for (let i=0;i<u.length && u[i] < c - u[i];i++){ if (ULAM.set.has(c - u[i])){ cnt++; rep = [u[i], c - u[i]]; if (cnt > 1) break; } }
+      if (cnt === 1){ u.push(c); ULAM.set.add(c); const gap = c - u[u.length-2];
+        const line = `u(${String(u.length).padStart(3)}) = ${String(c).padStart(5)} = ${rep[0]} + ${rep[1]}`.padEnd(34) + '·'.repeat(Math.min(24, gap));
+        if (u.length > 400){ ULAM.u = [1,2]; ULAM.set = new Set([1,2]); }
+        return line; } }
+  }
+  if (name === 'recamán'){
+    const a = REC.a, n = a.length, prev = a[n-1]; let v = prev - n, why = '';
+    if (v < 0 || REC.set.has(v)){ why = v < 0 ? `  // ${v} < 0` : `  // ${v} ∈ A`; v = prev + n; }
+    a.push(v); REC.set.add(v); if (a.length > 200){ REC.a = [0]; REC.set = new Set([0]); }
+    return `a(${String(n).padStart(3)}) = ${prev} ${v < prev ? '−' : '+'} ${n} = ${v}${why}`;
+  }
+  if (name === 'regla 30'){
+    const W2 = 44; if (!CA.row || CA.n > 120){ CA.row = new Uint8Array(W2); CA.row[W2>>1] = 1; CA.n = 0; }
+    const r = CA.row, nx = new Uint8Array(W2);
+    for (let i=0;i<W2;i++){ const l = r[(i-1+W2)%W2], c = r[i], rr = r[(i+1)%W2]; nx[i] = (30 >> (l<<2 | c<<1 | rr)) & 1; }
+    CA.row = nx; CA.n++;
+    return String(CA.n).padStart(4,'0') + ' ' + Array.from(nx, b => b ? '█' : '·').join('');
+  }
+  // collatz
+  const vals = [collN]; let x = collN; while (x !== 1 && vals.length < 300){ x = x % 2 ? 3*x + 1 : x/2; vals.push(x); }
+  const s = vals.length > 9 ? vals.slice(0,6).join(' → ') + ' → … → 1' : vals.join(' → ');
+  const line = `collatz(${collN}) = ${s}  [${vals.length - 1}]`; collN++; if (collN > 9999) collN = 27; return line;
+}
+function stepCode(dt){
+  const mode = E('código.secuencia');
+  if (mode !== 'ciclo') CODE.seq = mode;
+  else if (!CODE.seq || CODE.n >= 48){ CODE.seq = SEQ_ORDER[(SEQ_ORDER.indexOf(CODE.seq) + 1) % SEQ_ORDER.length]; CODE.n = 0; }
+  CODE.acc += dt*bpm/60000*P('código.ritmo');
+  let guard = 0;
+  while (CODE.acc >= 1 && guard++ < 4){ CODE.acc -= 1; cpush(seqLine(CODE.seq), 'sq'); CODE.n++; }
+  if (CODE.acc > 4) CODE.acc = 0;
+}
+const codeEl = $('code');
+function renderCode(){
+  const on = E('código.mostrar') === 'sí'; codeEl.classList.toggle('off', !on); if (!on) return;
+  codeEl.style.setProperty('--cfs', P('código.tamaño') + 'px'); codeEl.style.setProperty('--cbg', P('código.fondo'));
+  codeEl.style.setProperty('--vz', `hsl(${P('voz.color')},85%,70%)`);
+  const now = performance.now(), n = Math.round(P('código.líneas')), ls = CODE.lines.slice(-n);
+  let h = (HEAD[CODE.seq] || []).map(t => `<div class="hd">${esc(t)}</div>`).join('') + '<div> </div>';
+  ls.forEach((l, i) => {
+    const age = (i + 1)/ls.length, newest = i === ls.length - 1;
+    const shown = Math.min(l.text.length, Math.floor((now - l.t)*0.09) + 1);
+    let t = esc(l.text.slice(0, shown));
+    if (newest) t += Math.floor(now/450) % 2 ? '▌' : ' ';
+    const op = (0.12 + 0.88*age*age).toFixed(2);
+    h += `<div class="${l.cls === 'vz' ? 'vz' : ''}" style="opacity:${op}">${t}</div>`;
+  });
+  if (codeEl._h !== h){ codeEl.innerHTML = h; codeEl._h = h; }
+}
+setInterval(renderCode, 60);
 
 /* =========================================================
    BUCLE
@@ -726,7 +933,8 @@ let last = performance.now();
 function frame(now){
   const dt = clamp(now - last, 0, 50); last = now;
   fps = fps*0.95 + (1000/Math.max(1, dt))*0.05;
-  updateClock(now, dt); updateLFOs(dt); updateAudio(dt, now);
+  updateClock(now, dt); updateLFOs(dt); updateAudio(dt, now); applyVoiceMods(); stepCode(dt);
+  VOZ.flash *= Math.pow(0.5, dt/150);
   kickE *= Math.pow(0.5, dt/90); snareE *= Math.pow(0.5, dt/70); hatE *= Math.pow(0.5, dt/40);
   melE *= Math.pow(0.5, dt/200); beatE *= Math.pow(0.5, dt/120); flashE *= Math.pow(0.5, dt/60);
   const F = feat();
