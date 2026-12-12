@@ -43,7 +43,7 @@ body.live{cursor:none}
 <div id="ovl"></div>
 <div id="tb"></div>
 <div id="start">
-  <b>VISUALES LIVE · v10</b>
+  <b>VISUALES LIVE · v11</b>
   <div id="startMsg">Haz clic para empezar (pide permiso de MIDI y de entrada de audio)</div>
   <small><b style="font-size:14px">P</b> abre el panel de control en otra ventana (llévala a la pantalla del Mac)<br>
   1–0 escena de la capa A · Mayús + 1–0 capa B · V detector de voz · X código · D info · F pantalla completa · R resolución · A entrada de audio<br>
@@ -122,6 +122,10 @@ defN('glitch.deriva', 0, 1, 0.01, 0.2);
 defN('glitch.color', 0, 1, 0.01, 0);
 defN('glitch.reacción', 0, 1, 0.01, 0.4);
 defE('mezcla.invertir', ['no','sí'], 'no');
+defE('midi.canal', ['todos'].concat(Array.from({length:16}, (_, i) => String(i+1))), 'todos');
+defE('midi.notas', ['sí','no'], 'sí');
+defE('midi.cc', ['sí','no'], 'sí');
+defE('midi.clock', ['sí','no'], 'sí');
 defN('audio.ganancia', 0.1, 8, 0.01, 1);
 defN('audio.puerta', -90, -20, 1, -58);
 defN('audio.umbral_graves', 0.05, 0.9, 0.01, 0.3);
@@ -268,17 +272,19 @@ async function initMIDI(){
 function onMIDI(e){
   const d = e.data, s = d[0], t = performance.now();
   if (s >= 0xF8){
+    if (E('midi.clock') !== 'sí') return;
     if (s === 0xF8) clockTick(t);
     else if (s === 0xFA){ transportKnown = true; running = true; tick = 0; lastBeatInt = -1; clog('midi.start()'); }
     else if (s === 0xFB){ transportKnown = true; running = true; }
     else if (s === 0xFC){ transportKnown = true; running = false; clog('midi.stop()'); }
     return;
   }
-  const type = s & 0xF0, ch = (s & 0x0F) + 1;
-  if (type === 0x90 && d[2] > 0){ lastNoteT = t; const n = d[1];
+  const type = s & 0xF0, ch = (s & 0x0F) + 1, want = E('midi.canal');
+  if (want !== 'todos' && String(ch) !== want) return;   // solo el canal elegido
+  if (type === 0x90 && d[2] > 0 && E('midi.notas') === 'sí'){ lastNoteT = t; const n = d[1];
     const r = MAP.kick.includes(n) ? 'kick' : MAP.snare.includes(n) ? 'snare' : MAP.hat.includes(n) ? 'hat' : 'mel';
     fire(r, n, d[2]/127); }
-  else if (type === 0xB0) onCC(ch, d[1], d[2]);
+  else if (type === 0xB0 && E('midi.cc') === 'sí') onCC(ch, d[1], d[2]);
   else if (type === 0xC0){ PARAMS['a.escena'].base = d[1] % SCENE_LIST.length; saveSoon(); }
 }
 const ccTarget = (ch, num) => ccMap[`${ch}:${num}`] || ccMap[`*:${num}`];
@@ -847,7 +853,7 @@ const PANEL_CSS = `
   .st{font:11px Menlo,monospace;color:#7f7;white-space:pre-wrap}
 `;
 const GROUPS = [['a','Capa A'],['b','Capa B'],['mezcla','Mezcla A / B'],['voz','Voz · detector'],['lfo','LFOs'],
-                ['glitch','Glitch (lento)'],['grano','Granulador · final de la cadena (tecla G = congelar)'],['audio','Audio · sensibilidad'],['código','Código en pantalla (tecla X)']];
+                ['glitch','Glitch (lento)'],['grano','Granulador · final de la cadena (tecla G = congelar)'],['midi','MIDI'],['audio','Audio · sensibilidad'],['código','Código en pantalla (tecla X)']];
 let PD = null, PE = {};
 function openPanel(){
   let w = null;
@@ -974,7 +980,7 @@ const bar10 = v => '█'.repeat(Math.round(clamp(v,0,1)*10)).padEnd(10, '·');
 $('hud').style.display = 'none';
 function statusLines(now){
   return [
-    `v10 · ${midiStatus} · entradas midi: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
+    `v11 · ${midiStatus} · canal ${E('midi.canal')} · entradas: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
     `clock ${extClock(now) ? 'EXTERNO' : 'interno'}  ${bpm.toFixed(1)} bpm ${transportKnown ? (running?'▶':'■') : ''}  compás ${bar4+1}.${(Math.floor(beatPos)%4)+1}`,
     `a: ${E('a.escena')}   b: ${E('b.escena')}   ${E('mezcla.modo')} ${P('mezcla.fader').toFixed(2)}`,
     `${audioStatus}${audio.on ? ' — ' + audio.name : ''}`,
