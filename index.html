@@ -43,7 +43,7 @@ body.live{cursor:none}
 <div id="ovl"></div>
 <div id="tb"></div>
 <div id="start">
-  <b>VISUALES LIVE · v15</b>
+  <b>VISUALES LIVE · v16</b>
   <div id="startMsg">Haz clic para empezar (pide permiso de MIDI y de entrada de audio)</div>
   <small><b style="font-size:14px">P</b> abre el panel de control en otra ventana (llévala a la pantalla del Mac)<br>
   1–0 escena de la capa A · Mayús + 1–0 capa B · V detector de voz · X código · D info · F pantalla completa · R resolución · A entrada de audio<br>
@@ -95,8 +95,16 @@ for (const id of ['a','b']){
 }
 const MODES = {'normal':'source-over','pantalla':'screen','suma':'lighter','diferencia':'difference',
                'multiplicar':'multiply','superposición':'overlay','luz suave':'soft-light'};
+defN('c.puntos', 1, 7, 1, 1);
+defN('c.tamaño', 0.002, 0.1, 0.001, 0.012);
+defN('c.velocidad', 0.01, 1, 0.01, 0.1);
+defN('c.brillo', 0, 1, 0.01, 1);
+defN('c.halo', 0, 1, 0.01, 0.3);
+defN('c.estela', 0, 0.99, 0.01, 0);
+defN('c.reacción', 0, 2, 0.01, 0.5);
 defE('mezcla.modo', Object.keys(MODES), 'pantalla');
 defN('mezcla.fader', 0, 1, 0.01, 0.5);
+defN('mezcla.c', 0, 1, 0.01, 0);
 defE('mezcla.espejo', ['no','horizontal','vertical','cuatro'], 'no');
 defN('mezcla.destello', 0, 1, 0.01, 0.25);
 defN('mezcla.timbre', 0, 1, 0.01, 0.5);
@@ -880,6 +888,32 @@ function grainPass(){
   gx.globalAlpha = 1;
   octx.globalAlpha = mix; octx.drawImage(GR.gc, 0, 0); octx.globalAlpha = 1;
 }
+/* ---------- capa C: fondo negro y un punto blanco que viaja muy lento a destinos al azar ---------- */
+const CL = { cv:document.createElement('canvas'), dots:[] };
+CL.c = CL.cv.getContext('2d');
+function newDot(d){ d = d || { x:Math.random(), y:Math.random() };
+  d.fx = d.x; d.fy = d.y; d.tx = 0.05 + Math.random()*0.9; d.ty = 0.05 + Math.random()*0.9; d.k = 0; d.len = 0.6 + Math.random()*0.8; return d; }
+function renderC(dt, F){
+  if (P('mezcla.c') < 0.005) return;
+  if (CL.cv.width !== W || CL.cv.height !== H){ CL.cv.width = W; CL.cv.height = H; }
+  const c = CL.c, n = Math.round(P('c.puntos'));
+  while (CL.dots.length < n) CL.dots.push(newDot()); if (CL.dots.length > n) CL.dots.length = n;
+  c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  c.fillStyle = `rgba(0,0,0,${(1 - P('c.estela')).toFixed(3)})`; c.fillRect(0, 0, W, H);
+  // un viaje dura ~30 s con velocidad 0.1 (más largo si se acerca a 0)
+  const step = dt*ACT*P('c.velocidad')/3000;
+  const pulse = 1 + (audio.on ? F.low : kickE*0.5)*P('c.reacción');
+  for (const d of CL.dots){
+    d.k += step/d.len; if (d.k >= 1){ d.x = d.tx; d.y = d.ty; newDot(d); }
+    const e = d.k*d.k*(3 - 2*d.k);
+    d.x = d.fx + (d.tx - d.fx)*e; d.y = d.fy + (d.ty - d.fy)*e;
+    const x = d.x*W, y = d.y*H, r = Math.max(1, P('c.tamaño')*Math.min(W, H)*pulse), b = P('c.brillo');
+    const hr = r*(1 + P('c.halo')*8);
+    if (P('c.halo') > 0.01){ const g = c.createRadialGradient(x, y, r*0.5, x, y, hr);
+      g.addColorStop(0, `rgba(255,255,255,${0.35*b})`); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(x - hr, y - hr, hr*2, hr*2); }
+    c.fillStyle = `rgba(255,255,255,${b})`; c.beginPath(); c.arc(x, y, r, 0, Math.PI*2); c.fill();
+  }
+}
 function compose(){
   const x = P('mezcla.fader'), mode = E('mezcla.modo');
   octx.globalCompositeOperation = 'source-over'; octx.globalAlpha = 1; octx.fillStyle = '#000'; octx.fillRect(0,0,W,H);
@@ -887,6 +921,10 @@ function compose(){
   else { octx.globalAlpha = Math.min(1, 2*(1-x)); octx.drawImage(LAYERS[0].cv, 0, 0);
          octx.globalCompositeOperation = MODES[mode]; octx.globalAlpha = Math.min(1, 2*x); octx.drawImage(LAYERS[1].cv, 0, 0); }
   octx.globalAlpha = 1; octx.globalCompositeOperation = 'source-over';
+  const xc = P('mezcla.c');   // tercera pista: funde A/B hacia el punto
+  if (xc > 0.005){ octx.fillStyle = `rgba(0,0,0,${xc.toFixed(3)})`; octx.fillRect(0, 0, W, H);
+    octx.globalCompositeOperation = 'lighter'; octx.globalAlpha = xc; octx.drawImage(CL.cv, 0, 0);
+    octx.globalAlpha = 1; octx.globalCompositeOperation = 'source-over'; }
   const act = E('voz.acción'), ve = VOZ.env;
   let mir = E('mezcla.espejo'); if (act === 'espejo' && ve > 0.5) mir = 'cuatro';
   if (mir !== 'no'){
@@ -939,7 +977,7 @@ const PANEL_CSS = `
   .hint{color:#777;font-size:11px;line-height:1.5;margin-top:6px}
   .st{font:11px Menlo,monospace;color:#7f7;white-space:pre-wrap}
 `;
-const GROUPS = [['a','Capa A'],['b','Capa B'],['mezcla','Mezcla A / B'],['voz','Voz · detector'],['lfo','LFOs'],
+const GROUPS = [['a','Capa A'],['b','Capa B'],['c','Capa C · punto'],['mezcla','Mezcla A / B'],['voz','Voz · detector'],['lfo','LFOs'],
                 ['auto','Interpretación de la música'],['glitch','Glitch (lento)'],['grano','Granulador · final de la cadena (tecla G = congelar)'],['midi','MIDI'],['audio','Audio · sensibilidad'],['código','Código en pantalla (tecla X)']];
 let PD = null, PE = {};
 function openPanel(){
@@ -1074,9 +1112,9 @@ const bar10 = v => '█'.repeat(Math.round(clamp(v,0,1)*10)).padEnd(10, '·');
 $('hud').style.display = 'none';
 function statusLines(now){
   return [
-    `v15 · ${midiStatus} · canal ${E('midi.canal')} · entradas: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
+    `v16 · ${midiStatus} · canal ${E('midi.canal')} · entradas: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
     `clock ${extClock(now) ? 'EXTERNO' : 'interno'}  ${bpm.toFixed(1)} bpm ${transportKnown ? (running?'▶':'■') : ''}  compás ${bar4+1}.${(Math.floor(beatPos)%4)+1}`,
-    `a: ${E('a.escena')}   b: ${E('b.escena')}   ${E('mezcla.modo')} ${P('mezcla.fader').toFixed(2)}`,
+    `a: ${E('a.escena')}   b: ${E('b.escena')}   ${E('mezcla.modo')} ${P('mezcla.fader').toFixed(2)}   c: punto ${P('mezcla.c').toFixed(2)}`,
     `${audioStatus}${audio.on ? ' — ' + audio.name : ''}`,
     audio.on ? `nivel ${(audio.db||-99).toFixed(0)} dB  puerta ${P('audio.puerta')}  actividad ${bar10(ACT)}` : `actividad ${bar10(ACT)}`,
     `grave ${bar10(feat().low)} medio ${bar10(feat().mid)} agudo ${bar10(feat().high)}`,
@@ -1308,6 +1346,7 @@ function frame(now){
   melE *= Math.pow(0.5, dt/200); beatE *= Math.pow(0.5, dt/120); flashE *= Math.pow(0.5, dt/60);
   const F = feat();
   for (const L of LAYERS) renderLayer(L, dt, F);
+  renderC(dt, F);
   compose();
   requestAnimationFrame(frame);
 }
