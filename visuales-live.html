@@ -43,7 +43,7 @@ body.live{cursor:none}
 <div id="ovl"></div>
 <div id="tb"></div>
 <div id="start">
-  <b>VISUALES LIVE · v12</b>
+  <b>VISUALES LIVE · v13</b>
   <div id="startMsg">Haz clic para empezar (pide permiso de MIDI y de entrada de audio)</div>
   <small><b style="font-size:14px">P</b> abre el panel de control en otra ventana (llévala a la pantalla del Mac)<br>
   1–0 escena de la capa A · Mayús + 1–0 capa B · V detector de voz · X código · D info · F pantalla completa · R resolución · A entrada de audio<br>
@@ -150,6 +150,14 @@ defN('código.ritmo', 0.1, 4, 0.05, 0.5);
 defN('código.líneas', 4, 40, 1, 22);
 defN('código.tamaño', 8, 18, 1, 11);
 defN('código.color', 0, 1, 0.01, 0.33);
+defN('código.estado_opacidad', 0, 1, 0.01, 0.55);
+defE('auto.activo', ['sí','no'], 'sí');
+defN('auto.intensidad', 0, 1, 0.01, 0.6);
+defN('auto.monotonía', 0, 1, 0.01, 0.8);
+defN('auto.color', 0, 1, 0.01, 0.4);
+defN('auto.inercia', 2, 60, 1, 20);
+defN('auto.sensibilidad', 0, 1, 0.01, 0.5);
+defE('auto.escenas', ['no','sí'], 'no');
 defN('código.eco', 0, 1, 0.01, 0);
 defN('código.zoom', 1.2, 6, 0.05, 2.5);
 defN('código.opacidad', 0.1, 1, 0.01, 0.85);
@@ -434,6 +442,62 @@ function updateVoice(dt, now, db){
   } else if (VOZ.on && VOZ.p < th - 0.12){ VOZ.on = false; VOZ.lastOff = now; }
   VOZ.env = VOZ.on ? Math.max(VOZ.env, VOZ.p) : VOZ.env*Math.pow(0.5, dt/P('voz.caída'));
 }
+/* =========================================================
+   INTERPRETACIÓN: lee timbre, energía y pulso en dos memorias (corta ≈ 6 s, larga ≈ 60 s).
+   Cuando la corta se aleja de la larga hay un cambio de sección; todo se mueve lento (inercia).
+   ========================================================= */
+const MOOD = { s:null, l:null, ons:0, rate:0, dist:0, sec:1, lastSec:-1e9, hueOff:0, hueT:0, cur:{}, why:'' };
+function moodVec(){ const tex = audio.high/(audio.low + audio.high + 1e-3);
+  return [audio.level, audio.cent, tex, clamp(MOOD.rate/40, 0, 1)]; }
+function updateMood(dt, now){
+  MOOD.ons *= Math.exp(-dt/30000); MOOD.rate = MOOD.ons*2;   // golpes por minuto aprox.
+  if (!audio.on || !audio.ctx || audio.ctx.state !== 'running') return;
+  const v = moodVec();
+  if (!MOOD.s){ MOOD.s = v.slice(); MOOD.l = v.slice(); }
+  const fs = 1 - Math.exp(-dt/6000), fl = 1 - Math.exp(-dt/60000);
+  for (let i=0;i<4;i++){ MOOD.s[i] += (v[i] - MOOD.s[i])*fs; if (ACT > 0.1) MOOD.l[i] += (v[i] - MOOD.l[i])*fl; }
+  const w = [1.2, 1.6, 1.0, 0.8]; let d = 0; for (let i=0;i<4;i++) d += w[i]*Math.abs(MOOD.s[i] - MOOD.l[i]);
+  MOOD.dist = d;
+  const thr = 0.45 - P('auto.sensibilidad')*0.33;
+  if (E('auto.activo') === 'sí' && ACT > 0.2 && d > thr && now - MOOD.lastSec > 45000){
+    MOOD.sec++; MOOD.lastSec = now;
+    const arrow = (a, b) => a > b + 0.04 ? '↑' : a < b - 0.04 ? '↓' : '=';
+    MOOD.why = `energía ${arrow(MOOD.s[0], MOOD.l[0])} brillo ${arrow(MOOD.s[1], MOOD.l[1])} textura ${arrow(MOOD.s[2], MOOD.l[2])} pulso ${arrow(MOOD.s[3], MOOD.l[3])}`;
+    MOOD.hueT = MOOD.hueOff + (Math.random() < 0.5 ? -1 : 1)*(20 + Math.random()*40)*P('auto.color');
+    cpush(`sección(${MOOD.sec})  // ${MOOD.why}`, 'vz');
+    if (E('auto.escenas') === 'sí'){
+      const L = P('mezcla.fader') < 0.5 ? 'b' : 'a', p = PARAMS[L + '.escena'], fam = SCENE_LIST[p.base].split('.')[0];
+      const opts = SCENE_LIST.map((n, i) => [n, i]).filter(([n, i]) => n.startsWith(fam) && i !== p.base);
+      p.base = opts[(Math.random()*opts.length)|0][1]; saveSoon();
+    }
+    for (let i=0;i<4;i++) MOOD.l[i] += (MOOD.s[i] - MOOD.l[i])*0.5;
+  }
+}
+function moodMod(key, target, dt){
+  const tau = P('auto.inercia')*1000, c = MOOD.cur;
+  c[key] = (c[key] || 0) + (target - (c[key] || 0))*(1 - Math.exp(-dt/tau));
+  PARAMS[key].mod += c[key];
+}
+function applyMoodMods(dt){
+  if (E('auto.activo') !== 'sí'){ MOOD.cur = {}; return; }
+  const I = P('auto.intensidad'), on = audio.on && MOOD.s;
+  const e = on ? MOOD.s[0] : 0.3, br = on ? MOOD.s[1] : 0.4, pu = on ? MOOD.s[3] : 0.2;
+  const arousal = clamp(e*1.6 + pu*0.4, 0, 1);
+  // color: casi monocromo, se corre un poco con el brillo y en cada sección
+  MOOD.hueOff += (MOOD.hueT - MOOD.hueOff)*(1 - Math.exp(-dt/(P('auto.inercia')*1500)));
+  const dh = (MOOD.hueOff + (br - 0.45)*80*P('auto.color'))*I;
+  const mono = P('auto.monotonía');
+  for (const id of ['a','b']){
+    moodMod(id + '.color', dh, dt);
+    const palT = 0.2 + 0.3*(1 - mono) + 0.08*arousal*P('auto.color');
+    moodMod(id + '.paleta', (palT - PARAMS[id + '.paleta'].base)*Math.min(1, mono*1.2), dt);
+    moodMod(id + '.velocidad', (arousal - 0.4)*0.9*I, dt);
+    moodMod(id + '.densidad', (arousal - 0.4)*0.4*I, dt);
+    moodMod(id + '.estela', (0.4 - arousal)*0.12*I, dt);
+  }
+  moodMod('glitch.velocidad', pu*0.25*I, dt);
+  moodMod('código.ritmo', (pu - 0.3)*0.8*I, dt);
+}
 function applyAudioMods(){
   if (!audio.on) return;
   const f = PARAMS['mezcla.fader'], t = P('mezcla.timbre');
@@ -460,7 +524,7 @@ function fire(r, n, v, quiet){
   if (r==='hat') hatE = Math.max(hatE, v);
   if (r==='mel') melE = Math.max(melE, v);
   for (const L of LAYERS) if (hears(L, r)) L.sc && L.sc.note && L.sc.note(L, r, n, v);
-  if (!quiet) clog(`fire("${r}", ${n}, ${v.toFixed(2)})`, true);
+  if (!quiet){ clog(`fire("${r}", ${n}, ${v.toFixed(2)})`, true); if (audio.on) MOOD.ons += 1; }
 }
 
 /* =========================================================
@@ -808,6 +872,7 @@ function compose(){
     if (mir === 'horizontal' || mir === 'cuatro'){ octx.save(); octx.translate(W,0); octx.scale(-1,1); octx.drawImage(tmp, 0,0,W/2,H, 0,0,W/2,H); octx.restore(); }
     if (mir === 'vertical' || mir === 'cuatro'){ tctx.drawImage(out, 0, 0); octx.save(); octx.translate(0,H); octx.scale(1,-1); octx.drawImage(tmp, 0,0,W,H/2, 0,0,W,H/2); octx.restore(); }
   }
+  drawCode(octx, performance.now());
   glitchPass();
   if (flashE > 0.02){ octx.fillStyle = `rgba(255,255,255,${Math.min(0.8, flashE*0.7)})`; octx.fillRect(0,0,W,H); }
   const vh = P('voz.color');
@@ -853,7 +918,7 @@ const PANEL_CSS = `
   .st{font:11px Menlo,monospace;color:#7f7;white-space:pre-wrap}
 `;
 const GROUPS = [['a','Capa A'],['b','Capa B'],['mezcla','Mezcla A / B'],['voz','Voz · detector'],['lfo','LFOs'],
-                ['glitch','Glitch (lento)'],['grano','Granulador · final de la cadena (tecla G = congelar)'],['midi','MIDI'],['audio','Audio · sensibilidad'],['código','Código en pantalla (tecla X)']];
+                ['auto','Interpretación de la música'],['glitch','Glitch (lento)'],['grano','Granulador · final de la cadena (tecla G = congelar)'],['midi','MIDI'],['audio','Audio · sensibilidad'],['código','Código en pantalla (tecla X)']];
 let PD = null, PE = {};
 function openPanel(){
   let w = null;
@@ -980,12 +1045,13 @@ const bar10 = v => '█'.repeat(Math.round(clamp(v,0,1)*10)).padEnd(10, '·');
 $('hud').style.display = 'none';
 function statusLines(now){
   return [
-    `v12 · ${midiStatus} · canal ${E('midi.canal')} · entradas: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
+    `v13 · ${midiStatus} · canal ${E('midi.canal')} · entradas: ${ports.length ? ports.join(', ') : '(ninguna)'}`,
     `clock ${extClock(now) ? 'EXTERNO' : 'interno'}  ${bpm.toFixed(1)} bpm ${transportKnown ? (running?'▶':'■') : ''}  compás ${bar4+1}.${(Math.floor(beatPos)%4)+1}`,
     `a: ${E('a.escena')}   b: ${E('b.escena')}   ${E('mezcla.modo')} ${P('mezcla.fader').toFixed(2)}`,
     `${audioStatus}${audio.on ? ' — ' + audio.name : ''}`,
     audio.on ? `nivel ${(audio.db||-99).toFixed(0)} dB  puerta ${P('audio.puerta')}  actividad ${bar10(ACT)}` : `actividad ${bar10(ACT)}`,
     `grave ${bar10(feat().low)} medio ${bar10(feat().mid)} agudo ${bar10(feat().high)}`,
+    `ánimo: energía ${bar10(MOOD.s ? MOOD.s[0]*1.6 : 0)} brillo ${bar10(MOOD.s ? MOOD.s[1] : 0)} pulso ${Math.round(MOOD.rate)}/min · sección ${MOOD.sec} · cambio ${bar10(MOOD.dist/Math.max(0.05, 0.45 - P('auto.sensibilidad')*0.33))}`,
     `grano: ${P('grano.mezcla') > 0.01 ? (E('grano.congelar') === 'sí' ? 'CONGELADO  avance ' + P('grano.avance').toFixed(2) + ' c/s' : 'grabando') + '  mezcla ' + P('grano.mezcla').toFixed(2) : 'apagado'}`,
     `voz: ${E('voz.detectar') === 'sí' ? (VOZ.on ? 'DETECTADA' : 'escuchando') + '  p=' + VOZ.p.toFixed(2) + ' ' + bar10(VOZ.p) : 'apagado (V)'}`,
     `P panel · X código · D estado · V voz · G congelar`
@@ -1145,7 +1211,7 @@ function drawCode(target, now){
   // mitad superior: estado, siempre activo
   if (E('código.estado') === 'sí'){
     let y = pad + fs;
-    for (const t of statusLines(now)){ g.fillStyle = txtCol(A*0.85); g.fillText(t.slice(0, maxChars), pad, y); y += lh; }
+    for (const t of statusLines(now)){ g.fillStyle = txtCol(A*P('código.estado_opacidad')); g.fillText(t.slice(0, maxChars), pad, y); y += lh; }
   }
   // mitad inferior: secuencias y eventos, con las líneas viejas apagándose
   const F = feat();
@@ -1190,14 +1256,13 @@ function frame(now){
   updateClock(now, dt); updateAudio(dt, now);
   { const tgt = audio.on && audio.ctx && audio.ctx.state === 'running' ? 1 - P('audio.quietud')*(1 - clamp(audio.level*2.5, 0, 1)) : 1;
     ACT = smooth(ACT, tgt, dt, 120, 700); }
-  updateLFOs(dt); applyAudioMods(); applyVoiceMods(); stepCode(dt);
+  updateLFOs(dt); updateMood(dt, now); applyMoodMods(dt); applyAudioMods(); applyVoiceMods(); stepCode(dt);
   VOZ.flash *= Math.pow(0.5, dt/150);
   kickE *= Math.pow(0.5, dt/90); snareE *= Math.pow(0.5, dt/70); hatE *= Math.pow(0.5, dt/40);
   melE *= Math.pow(0.5, dt/200); beatE *= Math.pow(0.5, dt/120); flashE *= Math.pow(0.5, dt/60);
   const F = feat();
   for (const L of LAYERS) renderLayer(L, dt, F);
   compose();
-  drawCode(octx, now);
   requestAnimationFrame(frame);
 }
 
